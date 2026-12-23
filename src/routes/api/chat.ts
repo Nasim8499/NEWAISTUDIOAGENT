@@ -109,7 +109,7 @@ async function streamOpenAiCompatible(
         choices?: {
           delta?: { content?: string; reasoning_content?: string };
           message?: { content?: string };
-        };
+        }[];
       };
       const delta = j.choices?.[0]?.delta;
       if (delta?.reasoning_content) {

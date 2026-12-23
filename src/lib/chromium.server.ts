@@ -7,7 +7,7 @@ export interface ChromiumSnapshot {
   url: string;
   title: string;
   screenshot: string; // data:image/jpeg;base64,...
-  text?: string;
+  text?: string | undefined;
   profileId: string;
   viewport: { width: number; height: number };
 }
@@ -183,16 +183,16 @@ export async function runChromiumAction(params: {
     | "forward"
     | "reload"
     | "key";
-  profileId?: string;
-  url?: string;
-  query?: string;
-  x?: number;
-  y?: number;
-  text?: string;
-  selector?: string;
-  submit?: boolean;
-  dy?: number;
-  key?: string;
+  profileId?: string | undefined;
+  url?: string | undefined;
+  query?: string | undefined;
+  x?: number | undefined;
+  y?: number | undefined;
+  text?: string | undefined;
+  selector?: string | undefined;
+  submit?: boolean | undefined;
+  dy?: number | undefined;
+  key?: string | undefined;
 }): Promise<ChromiumSnapshot> {
   const profileId = (params.profileId || "default").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || "default";
   const prev = store.busy.get(profileId) ?? Promise.resolve();

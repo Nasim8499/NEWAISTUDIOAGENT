@@ -249,10 +249,10 @@ export function listSkillFiles(): SkillFile[] {
 
 export function upsertSkillFile(input: {
   id: string;
-  path?: string;
-  title?: string;
-  group?: SkillFile["group"];
-  language?: SkillFile["language"];
+  path?: string | undefined;
+  title?: string | undefined;
+  group?: SkillFile["group"] | undefined;
+  language?: SkillFile["language"] | undefined;
   content: string;
 }): SkillFile {
   const existing = liveSkills.get(input.id);
@@ -279,7 +279,7 @@ export function resetSkillFiles(): SkillFile[] {
 
 export function buildAgentBrainContext(botId: string | undefined, userText: string): {
   extraSystem: string;
-  recommendedTemp?: number;
+  recommendedTemp?: number | undefined;
   forceResearch: boolean;
 } {
   const id = (botId || "").toLowerCase();
