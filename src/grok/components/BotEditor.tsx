@@ -9,11 +9,9 @@ const SHAPES: Shape[] = ["circle", "squircle", "triangle", "hex", "diamond", "bl
 const COLORS = ["#1c1c1e", "#007aff", "#34c759", "#ff9500", "#ff3b30", "#5856d6", "#af52de", "#ff2d55", "#00c7be", "#fa520f", "#4d6bfe", "#a2845e"];
 const KNOW = [["", "None"], ["harness", "nSpace agent harness"], ["engineering", "TypeScript & Playwright"], ["visa", "Visa & refusals"], ["legal", "Legal drafting"], ["pdf", "PDF documents"], ["base44", "App builder (Base44)"], ["browser", "Browser-use"]] as const;
 const TEMPLATES: Partial<Bot>[] = [
-  { name: "Inbox Manager", title: "Email triage", shape: "squircle", color: "#00c7be", system: "You triage email, draft replies and summarise threads.", tools: ["search", "remember", "whatsapp"] },
-  { name: "Visa Rejection Analyst", title: "Refusal → approval plan", shape: "star", color: "#ff9500", provider: "gemini", model: "gemini-2.5-pro", knowledge: "visa", system: "You analyse visa refusal letters line by line and build approval-focused reapplication or appeal strategies.", tools: ["search", "browse", "pdf", "remember"] },
-  { name: "Contract Reviewer", title: "Risk & clause review", shape: "hex", color: "#5856d6", knowledge: "legal", system: "You review contracts, flag risky clauses, and suggest redlines.", tools: ["pdf", "search"] },
-  { name: "Web Scraper", title: "Playwright agent", shape: "squircle", color: "#007aff", knowledge: "browser", system: "You extract structured data from websites.", tools: ["browse", "search", "click", "type"] },
-  { name: "Mistral Agent", title: "Agents API", shape: "triangle", color: "#fa520f", provider: "mistral", model: "mistral-large-latest", system: "You are a Mistral agent.", tools: ["search", "browse"] },
+  { name: "nSpace AI", title: "All-in-one free agent", shape: "squircle", color: "#4d6bfe", provider: "opencode", model: "deepseek-v4.1-flash-free", knowledge: "harness", system: "You are nSpace AI, a brilliant long-context assistant with live web search and browsing.", tools: ["search", "browse", "pdf", "remember"] },
+  { name: "Research Analyst", title: "Deep web & long context", shape: "star", color: "#34c759", provider: "opensource", model: "nvidia/nemotron-3-ultra:free", knowledge: "browser", system: "You research deeply using live web search and browser reading, then write thorough, cited answers.", tools: ["search", "browse", "pdf", "remember"] },
+  { name: "Grounded Search", title: "Gemini + Google Search", shape: "hex", color: "#1a73e8", provider: "gemini", model: "gemini-helium", knowledge: "harness", system: "You verify facts in real time with Google Search and answer clearly.", tools: ["search", "browse", "remember"] },
 ];
 
 export default function BotEditor({ botId, open, onClose, onCreated }: { botId: string | null; open: boolean; onClose: () => void; onCreated?: (id: string) => void }) {
@@ -22,7 +20,7 @@ export default function BotEditor({ botId, open, onClose, onCreated }: { botId: 
   const [d, setD] = useState<Partial<Bot>>({});
 
   useEffect(() => {
-    if (open) setD(existing ? { ...existing } : { name: "", title: "", shape: "blob", color: "#007aff", provider: "openai", model: "gpt-4o-mini", system: "You are a helpful AI teammate. Be concise and practical.", tools: ["search", "browse", "remember"], knowledge: "" });
+    if (open) setD(existing ? { ...existing } : { name: "", title: "", shape: "blob", color: "#007aff", provider: "opencode", model: "deepseek-v4.1-flash-free", system: "You are a helpful AI teammate. Be concise and practical.", tools: ["search", "browse", "remember"], knowledge: "" });
   }, [open, botId]);
 
   const up = (p: Partial<Bot>) => setD((x) => ({ ...x, ...p }));
@@ -34,7 +32,7 @@ export default function BotEditor({ botId, open, onClose, onCreated }: { botId: 
     onClose();
   };
   const tools = (d.tools ?? []) as ToolName[];
-  const prov = (d.provider ?? "openai") as Provider;
+  const prov = ((d.provider && d.provider in PROVIDERS) ? d.provider : "opencode") as Provider;
 
   return (
     <Sheet open={open} onClose={onClose} title={existing ? "Edit Agent" : "New Agent"} size="lg"
@@ -72,10 +70,10 @@ export default function BotEditor({ botId, open, onClose, onCreated }: { botId: 
           <Field label="Job"><input value={d.title ?? ""} onChange={(e) => up({ title: e.target.value })} placeholder="What does this Agent own?" className={inputCls} /></Field>
         </Group>
 
-        <Group header="AI Provider" footer={prov === "mistral" ? "Optional: paste a Mistral Agent ID (ag_…) to use the Agents API with your pre-configured agent, model & tools." : undefined}>
-          <div className="grid grid-cols-2 gap-1.5 p-2 sm:grid-cols-5">
+        <Group header="AI Provider" footer={PROVIDERS[prov].desc}>
+          <div className="grid grid-cols-1 gap-1.5 p-2 sm:grid-cols-3">
             {(Object.keys(PROVIDERS) as Provider[]).map((p) => (
-              <button key={p} onClick={() => up({ provider: p, model: PROVIDERS[p].models[0] })} className={cn("press rounded-xl px-2 py-2.5 text-[13px] font-semibold", prov === p ? "bg-[#007aff] text-white" : "bg-grouped text-label")}>{PROVIDERS[p].label.replace(" · xAI", "")}</button>
+              <button key={p} onClick={() => up({ provider: p, model: PROVIDERS[p].models[0] })} className={cn("press rounded-xl px-2 py-2.5 text-[13px] font-semibold", prov === p ? "bg-[#007aff] text-white" : "bg-grouped text-label")}>{PROVIDERS[p].label}</button>
             ))}
           </div>
           <Field label="Model">
@@ -87,7 +85,6 @@ export default function BotEditor({ botId, open, onClose, onCreated }: { botId: 
             </div>
           </Field>
           <Field label="Custom ID"><input value={d.model ?? ""} onChange={(e) => up({ model: e.target.value })} placeholder="model id" className={inputCls} /></Field>
-          {prov === "mistral" && <Field label="Agent ID"><input value={d.agentId ?? ""} onChange={(e) => up({ agentId: e.target.value })} placeholder="ag_… (optional)" className={inputCls} /></Field>}
         </Group>
 
         <Group header="Knowledge & instructions">

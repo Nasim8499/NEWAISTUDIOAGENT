@@ -6,15 +6,24 @@ import { exaSearch, connValues } from "./connectors";
 import { sendAny } from "./channels";
 import { cloudCfg, cloudReady, cloudRun } from "./cloudbrowser";
 import { googleAction, googleAlive } from "./google";
+import { webpage as buildWebpage, slides as buildSlides, hyperapp as buildHyperapp, openHtml } from "./artifacts";
 
 const S = () => useStore.getState();
 const R = () => useRuntime.getState();
 
-// ---------------- Local server ----------------
+// ---------------- Local server + backend AI health ----------------
 export async function checkServer(): Promise<boolean> {
+  try {
+    const r = await fetch("/api/health");
+    if (r.ok) {
+      const status = await r.json();
+      R().set({ aiStatus: status });
+    }
+  } catch { /* ignore */ }
+
   const url = S().settings.server.url;
   try {
-    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 1500);
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 1200);
     const r = await fetch(`${url.replace(/\/$/, "")}/health`, { signal: ctl.signal });
     clearTimeout(t);
     const ok = r.ok;
@@ -44,7 +53,10 @@ const normUrl = (u: string) => (/^https?:\/\//i.test(u) ? u : "https://" + u.rep
 const shot = (u: string) => `https://image.thum.io/get/width/1280/crop/860/noanimate/${u}`;
 
 function liveBrowser(bot: Bot, url: string, label: string, loading = true, screenshot?: string, title?: string) {
-  R().set({ browser: { botId: bot.id, botName: bot.name, url, label, loading, screenshot: screenshot ?? R().browser?.screenshot, title } });
+  R().set({
+    browser: { botId: bot.id, botName: bot.name, url, label, loading, screenshot: screenshot ?? R().browser?.screenshot, title },
+    rightTab: "computer",
+  });
 }
 
 async function withLivePolling<T>(bot: Bot, url: string, label: string, fn: () => Promise<T>): Promise<T> {
@@ -59,9 +71,35 @@ async function withLivePolling<T>(bot: Bot, url: string, label: string, fn: () =
   try { return await fn(); } finally { stop = true; }
 }
 
+async function chromiumCall(body: Record<string, unknown>) {
+  const profileId = S().settings.activeBrowserProfileId || "au";
+  const r = await fetch("/api/chromium", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ profileId, ...body }),
+  });
+  const j = await r.json();
+  if (!r.ok || j.error) throw new Error(j.error || r.statusText);
+  return j;
+}
+
 async function browse(bot: Bot, rawUrl: string) {
   const url = normUrl(rawUrl);
   liveBrowser(bot, url, `Opening ${new URL(url).hostname}`, true);
+  // Real server-side Playwright Chromium session
+  try {
+    const j = await chromiumCall({ action: "goto", url });
+    liveBrowser(bot, j.url || url, "Chromium · live", false, j.screenshot, j.title);
+    S().addSession({ botId: bot.id, url: j.url || url, title: j.title || url, screenshot: undefined });
+    return {
+      text: `URL: ${j.url || url}\nTitle: ${j.title || ""}\n\n${String(j.text || "").slice(0, 9000)}`,
+      screenshot: j.screenshot as string,
+      url: (j.url || url) as string,
+      title: (j.title || "") as string,
+    };
+  } catch {
+    // Fallback to server reader if target site blocks headless browser
+  }
   if (R().serverOnline) {
     const j = await withLivePolling(bot, url, "Loading page", () => srv("/browser/goto", { url }));
     liveBrowser(bot, j.url, "Reading page", false, j.screenshot, j.title);
@@ -70,47 +108,62 @@ async function browse(bot: Bot, rawUrl: string) {
   }
   const img = shot(url);
   liveBrowser(bot, url, "Loading page", true, img);
+  try {
+    const ar = await fetch("/api/browse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    if (ar.ok) {
+      const j = await ar.json();
+      const title = j.title || new URL(url).hostname;
+      liveBrowser(bot, j.url || url, "Reading page", false, img, title);
+      S().addSession({ botId: bot.id, url: j.url || url, title, screenshot: img });
+      return { text: String(j.text || "").slice(0, 12000), screenshot: img, url: j.url || url, title };
+    }
+  } catch { /* fallback below */ }
   const r = await fetch(`https://r.jina.ai/${url}`, { headers: { Accept: "text/plain" } });
   if (!r.ok) throw new Error(`Could not open page (${r.status})`);
   const text = await r.text();
   const title = text.match(/^Title:\s*(.*)$/m)?.[1] ?? new URL(url).hostname;
   liveBrowser(bot, url, "Reading page", false, img, title);
   S().addSession({ botId: bot.id, url, title, screenshot: img });
-  return { text: text.slice(0, 7000), screenshot: img, url, title };
+  return { text: text.slice(0, 12000), screenshot: img, url, title };
 }
 
 async function search(bot: Bot, query: string) {
-  // 1. Exa AI — semantic research with clean, citable page text
-  const exa = S().settings.research;
-  if (exa?.useExa !== false && exa?.exaKey) {
-    const exaUrl = `https://exa.ai/search?q=${encodeURIComponent(query)}`;
-    liveBrowser(bot, exaUrl, `Exa research · ${query}`, true);
-    try {
-      const r = await exaSearch(exa.exaKey, query, 6);
-      liveBrowser(bot, exaUrl, `Exa · ${r.results.length} sources`, false, shot(exaUrl), `${query} — Exa`);
-      return { text: `Exa AI research for "${query}"\n\n${r.text}`, screenshot: shot(exaUrl), url: exaUrl };
-    } catch { /* fall back to the open web */ }
-  }
-  const ddg = `https://duckduckgo.com/?q=${encodeURIComponent(query)}`;
-  liveBrowser(bot, ddg, `Searching “${query}”`, true);
-  if (R().serverOnline) {
-    const j = await withLivePolling(bot, ddg, "Searching", () => srv("/browser/search", { query }));
-    liveBrowser(bot, j.url, "Search results", false, j.screenshot, `${query} - Search`);
-    const list = (j.results as { title: string; url: string; snippet: string }[]).map((x, i) => `${i + 1}. ${x.title}\n   ${x.url}\n   ${x.snippet}`).join("\n");
-    return { text: list || "No results", screenshot: j.screenshot as string, url: j.url as string };
-  }
+  const gurl = `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+  liveBrowser(bot, gurl, `Searching “${query}”`, true, undefined, query);
+
   try {
-    const target = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-    const r = await fetch(`https://r.jina.ai/${target}`, { headers: { Accept: "text/plain" } });
+    const j = await chromiumCall({ action: "search", query });
+    liveBrowser(bot, j.url || gurl, "Google · live", false, j.screenshot, `${query} - Google Search`);
+    S().addSession({ botId: bot.id, url: j.url || gurl, title: `${query} - Google Search` });
+    return {
+      text: String(j.text || "Search results loaded in live Chromium browser.").slice(0, 9000),
+      screenshot: j.screenshot as string,
+      url: (j.url || gurl) as string,
+    };
+  } catch {
+    // Fallback to API search
+  }
+
+  try {
+    const r = await fetch("/api/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query }),
+    });
     if (r.ok) {
-      const t = await r.text();
-      if (t.length > 400 && !/captcha|anomaly/i.test(t)) {
-        const img = shot(`https://duckduckgo.com/html/?q=${encodeURIComponent(query)}`);
-        liveBrowser(bot, ddg, "Search results", false, img, query);
-        return { text: t.slice(0, 6000), screenshot: img, url: ddg };
-      }
+      const j = await r.json();
+      const firstUrl = j.results?.[0]?.url || j.searchUrl || gurl;
+      const img = shot(firstUrl);
+      liveBrowser(bot, firstUrl, `${j.source} · ${j.results?.length ?? 0} results`, false, img, j.results?.[0]?.title || query);
+      S().addSession({ botId: bot.id, url: firstUrl, title: j.results?.[0]?.title || query, screenshot: img });
+      return { text: j.text || "No results found.", screenshot: img, url: firstUrl };
     }
-  } catch { /* fallback */ }
+  } catch { /* fallback below */ }
+
   const w = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&origin=*&srlimit=8`).then((r) => r.json());
   const items = (w?.query?.search ?? []).map((x: any, i: number) => `${i + 1}. ${x.title}\n   https://en.wikipedia.org/wiki/${encodeURIComponent(x.title.replace(/ /g, "_"))}\n   ${String(x.snippet).replace(/<[^>]+>/g, "")}`).join("\n");
   const wurl = `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(query)}`;
@@ -168,9 +221,9 @@ To use a tool, reply with ONE tool call block and nothing after it:
 <tool>{"name":"TOOL_NAME","args":{...}}</tool>
 You may write one short sentence before the block saying what you're doing. Available tools:
 ${bot.tools.map((t) => "- " + TOOL_SPECS[t]).join("\n")}
-${bot.tools.includes("ask_bot") ? `Peer bots: ${peers}` : ""}
+${bot.tools.includes("ask_bot") && peers ? `Peer bots: ${peers}` : ""}
 After each call you receive "TOOL_RESULT". Use as many steps as needed, then give your final answer in Markdown WITHOUT a tool block. Never fabricate tool results.
-Live computer: browse/click/type drive a real Chromium window that the user watches in the Computer panel. click/type need the local Playwright server; if a TOOL_RESULT says it is offline, continue with browse and say what you would click. For code or repository work, write complete, compiling TypeScript that matches the existing design system.`);
+Live computer: browse/click/type open pages in the live Computer panel. When local Playwright is offline, browse uses the cloud runner / server reader seamlessly. For code or repository work, write complete, compiling TypeScript that matches the existing design system.`);
   }
   const pinned = s.docs.filter((d) => d.pinned);
   if (pinned.length) parts.push("## Always-remember memory (permanent user preferences & facts)\n" + pinned.map((d) => `- ${d.title}: ${d.content.slice(0, 600)}`).join("\n"));
@@ -204,15 +257,41 @@ function notify(title: string, body: string) {
 }
 
 // ---------------- Main loop ----------------
-export async function runBot(botId: string, userText: string, opt: { routine?: string; attachments?: { name: string; size: number; text: string }[]; activeBotId?: string } = {}) {
+export async function runBot(
+  botId: string,
+  userText: string,
+  opt: {
+    routine?: string;
+    attachments?: { name: string; size: number; text: string; kind?: "text" | "pdf" | "image" | "doc" | "file"; previewUrl?: string; mimeType?: string }[];
+    activeBotId?: string;
+  } = {},
+) {
   const s = S();
   const bot0 = s.bots.find((b) => b.id === botId);
   if (!bot0 || R().live[botId]) return "";
 
-  const attachText = (opt.attachments ?? []).map((a) => `\n\n[Attached file: ${a.name}]\n${a.text.slice(0, 20000)}`).join("");
+  const attachList = opt.attachments ?? [];
+  const attachText = attachList.length
+    ? "\n\n## Attached Files & Documents for Assessment\nCarefully read and assess every attached file below. Extract key facts, check consistency & forensic metadata/red flags, highlight gaps or risks, and give clear actionable next steps (including GREEN | AMBER | RED verdict if visa-related).\n" +
+      attachList.map((a, idx) => `\n### File ${idx + 1}: ${a.name} (${a.kind ?? "file"}, ${Math.max(1, Math.ceil(a.size / 1024))} KB)\n${(a.text || "").slice(0, 22000)}`).join("\n")
+    : "";
+  const images = attachList
+    .filter((a) => a.kind === "image" && a.previewUrl?.startsWith("data:"))
+    .map((a) => {
+      const m = a.previewUrl!.match(/^data:([^;]+);base64,(.+)$/);
+      return m ? { mimeType: m[1], data: m[2] } : null;
+    })
+    .filter(Boolean) as { mimeType: string; data: string }[];
+
   if (opt.routine) s.pushMsg(botId, { id: uid(), role: "note", content: `Routine ran · ${opt.routine}`, time: Date.now() });
   const history = (S().threads[botId] ?? []).filter((m) => m.role !== "note" && (m.content || m.role === "user")).slice(-30);
-  s.pushMsg(botId, { id: uid(), role: "user", content: userText, time: Date.now(), attachments: opt.attachments?.map(({ name, size }) => ({ name, size })) });
+  s.pushMsg(botId, {
+    id: uid(),
+    role: "user",
+    content: userText,
+    time: Date.now(),
+    attachments: attachList.map(({ name, size, kind, previewUrl }) => ({ name, size, kind, previewUrl })),
+  });
   if (!opt.routine && /\b(remember|don't forget|always reply)\b|মনে রাখ|সবসময়/i.test(userText)) s.addDoc({ title: userText.replace(/\s+/g, " ").slice(0, 56), content: userText, source: "Auto-memory", botId, pinned: true });
 
   const mid = uid();
@@ -233,6 +312,49 @@ export async function runBot(botId: string, userText: string, opt: { routine?: s
   ];
 
   const startedAt = Date.now();
+  s.recordEvent({ botId, botName: bot.name, kind: "start", label: userText.slice(0, 60) });
+
+  // Auto-open live browser on demand when the prompt asks to open/browse a site or check any of the 8 visa portals
+  if (!opt.routine && bot.tools.includes("browse")) {
+    const urlHit = userText.match(/https?:\/\/[^\s)>"']+/i)?.[0];
+    const domainHit = !urlHit
+      ? userText.match(/\b([a-z0-9-]+\.(?:gov\.au|gov\.rs|gov\.tr|gov\.sg|gov\.my|gov\.sa|gov\.bh|gov\.uk|kdmid\.ru|gov|com|org|net|io|ai|ca|eu))\b/i)?.[1]
+      : null;
+    const countryPortal =
+      /\b(australia|aussie|immi\.homeaffairs|অস্ট্রেলিয়া)\b/i.test(userText)
+        ? "https://immi.homeaffairs.gov.au"
+        : /\b(serbia|mfa\.gov\.rs|সার্বিয়া)\b/i.test(userText)
+          ? "https://mfa.gov.rs"
+          : /\b(russia|russian|kdmid|রাশিয়া)\b/i.test(userText)
+            ? "https://evisa.kdmid.ru"
+            : /\b(turkey|turkish|türkiye|তুরস্ক)\b/i.test(userText)
+              ? "https://evisa.gov.tr"
+              : /\b(singapore|mom\.gov\.sg|সিঙ্গাপুর)\b/i.test(userText)
+                ? "https://mom.gov.sg"
+                : /\b(malaysia|esd\.imi|মালয়েশিয়া)\b/i.test(userText)
+                  ? "https://esd.imi.gov.my"
+                  : /\b(saudi|ksa|mofa\.gov\.sa|সৌদি)\b/i.test(userText)
+                    ? "https://visa.mofa.gov.sa"
+                    : /\b(bahrain|evisa\.gov\.bh|বাহরাইন)\b/i.test(userText)
+                      ? "https://www.evisa.gov.bh"
+                      : null;
+    const wantsBrowse =
+      !!urlHit ||
+      !!domainHit ||
+      /\b(open|browse|visit|portal|website|apply online|check visa|visa status|live browser|check site|ব্রাউজার|পোর্টাল|ওয়েবসাইট|খুলো|খোলো|ভিসা চেক|ভিসা অ্যাপ্লাই|আবেদন লিংক)\b/i.test(
+        userText,
+      );
+    if (wantsBrowse) {
+      const targetUrl = urlHit || (domainHit ? normUrl(domainHit) : null) || countryPortal;
+      R().set({ computerFull: true, rightTab: "computer" });
+      if (targetUrl) {
+        browse(bot, targetUrl).catch(() => {});
+      } else {
+        search(bot, userText.slice(0, 90)).catch(() => {});
+      }
+    }
+  }
+
   let finalText = "";
   try {
     const maxSteps = Math.max(1, S().settings.maxSteps);
@@ -240,14 +362,10 @@ export async function runBot(botId: string, userText: string, opt: { routine?: s
       let buf = "", pending = "", reasoning = "";
       let timer: number | null = null;
       const flush = () => { timer = null; const t = buf; patch((m) => ({ ...m, content: t, reasoning: reasoning || m.reasoning })); };
-      const key = S().settings.keys[bot.provider];
-      const proxy = routeProxy();
-      const proxyKey = S().settings.mcp?.token || "";
       const out = await streamChat({
-        provider: bot.provider, model: bot.model, apiKey: key,
-        agentId: bot.provider === "mistral" ? bot.agentId : bot.provider === "base44" ? (bot.agentId || S().settings.base44.agentId) : undefined,
-        baseUrl: bot.provider === "base44" ? S().settings.base44.baseUrl : undefined,
-        messages: msgs, temperature: S().settings.temperature, signal: ctl.signal, proxy, proxyKey,
+        provider: bot.provider, model: bot.model, botId,
+        messages: msgs, temperature: S().settings.temperature, signal: ctl.signal,
+        images: step === 0 ? images : undefined,
         onToken: (t) => { buf += t; pending += t; if (!timer) timer = window.setTimeout(flush, 40); },
         onReasoning: (t) => { reasoning += t; if (!timer) timer = window.setTimeout(flush, 60); },
       });
@@ -261,10 +379,10 @@ export async function runBot(botId: string, userText: string, opt: { routine?: s
       msgs.push({ role: "assistant", content: out });
       const sid = uid();
       const a = call.args;
-      const label = {
+      const label = ({
         search: `Searched “${a.query}”`, browse: `Opened ${String(a.url ?? "").replace(/^https?:\/\//, "").slice(0, 60)}`, click: `Clicked “${a.text}”`, type: `Typed into ${a.selector}`,
-        pdf: `Generated PDF · ${a.title}`, whatsapp: "Sent to WhatsApp", remember: `Saved to Brain · ${a.title}`, ask_bot: `Asked ${a.bot}`,
-      }[call.name];
+        pdf: `Generated PDF · ${a.title}`, whatsapp: "Sent to WhatsApp", remember: `Saved to Brain · ${a.title}`, ask_bot: `Ran sub-task`,
+      } as Record<string, string>)[call.name] ?? `${TOOL_INFO[call.name]?.label ?? call.name}`;
       addStep({ id: sid, tool: call.name, label, note: call.before || undefined, status: "running" });
       let result = "";
       try {
@@ -280,23 +398,15 @@ export async function runBot(botId: string, userText: string, opt: { routine?: s
           case "search": { const r = await search(bot, String(a.query ?? userText)); result = r.text; setStep(sid, { status: "done", screenshot: r.screenshot, url: r.url, detail: "Results read" }); break; }
           case "browse": { const r = await browse(bot, String(a.url)); result = r.text; setStep(sid, { status: "done", screenshot: r.screenshot, url: r.url, detail: r.title }); break; }
           case "click": case "type": {
-            if (!R().serverOnline) {
-              if (!cloudReady(S().settings)) throw new Error("Interactive browsing needs either the local Playwright server or a free Browserless token (Profile → Plugins → Cloud browser).");
-              const startUrl = R().browser?.url ?? "";
-              const step = call.name === "click"
-                ? { op: "clickText" as const, text: String(a.text ?? a.selector ?? "") }
-                : { op: "typeText" as const, selector: String(a.field ?? a.label ?? a.selector ?? "email"), text: String(a.text ?? "") };
-              const run = await cloudRun(cloudCfg(S().settings), [{ op: "goto" as const, url: startUrl || "about:blank" }, { op: "wait" as const, ms: 900 }, step, { op: "wait" as const, ms: 700 }]);
-              liveBrowser(bot, run.url || startUrl, "Cloud browser · done", false, run.screenshot ? "data:image/jpeg;base64," + run.screenshot : undefined, run.title);
-              result = `Cloud browser (no local server needed)\nURL: ${run.url}\nTitle: ${run.title}\nSteps:\n${run.log.join("\n")}`;
-              setStep(sid, { status: "done", screenshot: run.screenshot ? "data:image/jpeg;base64," + run.screenshot : undefined, url: run.url, detail: run.log.slice(-1)[0] });
-              break;
-            }
-            const cur = R().browser?.url ?? "";
-            const j = await withLivePolling(bot, cur, call.name === "click" ? `Clicking “${a.text}”` : "Typing", () => srv(`/browser/${call.name}`, a));
-            liveBrowser(bot, j.url, "Done", false, j.screenshot, j.title);
-            result = `URL: ${j.url}\nTitle: ${j.title}\n\n${String(j.text).slice(0, 5000)}`;
-            setStep(sid, { status: "done", screenshot: j.screenshot, url: j.url, detail: j.title }); break;
+            const payload =
+              call.name === "click"
+                ? { action: "click", text: String(a.text ?? ""), selector: a.selector ? String(a.selector) : undefined }
+                : { action: "type", selector: a.selector ? String(a.selector) : undefined, text: String(a.text ?? ""), submit: Boolean(a.submit) };
+            const j = await chromiumCall(payload);
+            liveBrowser(bot, j.url, "Chromium · live", false, j.screenshot, j.title);
+            result = `URL: ${j.url}\nTitle: ${j.title}\n\n${String(j.text || "").slice(0, 6000)}`;
+            setStep(sid, { status: "done", screenshot: j.screenshot, url: j.url, detail: j.title });
+            break;
           }
           case "table": {
             const st0 = S().settings; const tables = st0.tables ?? [];
@@ -348,20 +458,10 @@ ${hit.content}`; }
             result = `${call.name} “${title}” is open in a new tab.`;
             setStep(sid, { status: "done", detail: title, link: opened.url, linkLabel: "Open" }); break;
           }
-          case "tts": {
-            const audio = await geminiTts({ text: String(a.text || finalText || ""), voice: a.voice ? String(a.voice) : undefined });
-            result = `Audio ready (${audio.size} KB): ${audio.url}`;
-            setStep(sid, { status: "done", detail: "Speech generated", link: audio.url, linkLabel: "Play" }); break;
-          }
-          case "transcribe": {
-            const text = await geminiTranscribe({ url: String(a.url || "") });
-            result = text; setStep(sid, { status: "done", detail: "Transcript ready" }); break;
-          }
+          case "tts":
+          case "transcribe":
           case "image": {
-            const img = await geminiImage({ prompt: String(a.prompt || finalText || ""), imageUrl: a.imageUrl ? String(a.imageUrl) : undefined });
-            S().setSettings((st) => ({ ...st, artifacts: [{ id: uid(), title: String(a.prompt || "Image").slice(0, 60), kind: "image", data: img.url, createdAt: Date.now() }, ...(st.artifacts ?? [])].slice(0, 20) }));
-            result = `Image generated and saved to artifacts.`;
-            setStep(sid, { status: "done", detail: "Image ready", link: img.url, linkLabel: "View" }); break;
+            throw new Error(`The ${call.name} tool is not enabled on this server yet.`);
           }
           case "pdf": {
             const r = makePdf(String(a.title || "Document"), String(a.markdown || finalText || ""));
@@ -402,15 +502,16 @@ ${hit.content}`; }
           }
           case "remember": { S().addDoc({ title: String(a.title || "Memory"), content: String(a.content || ""), source: bot.name, botId }); result = "Saved to Brain."; setStep(sid, { status: "done" }); break; }
           case "ask_bot": {
-            const peer = S().bots.find((b) => b.name.toLowerCase() === String(a.bot).toLowerCase()) ?? S().bots.find((b) => b.name.toLowerCase().includes(String(a.bot).toLowerCase()));
-            if (!peer) throw new Error(`No bot named ${a.bot}`);
-            S().pushMsg(peer.id, { id: uid(), role: "note", content: `${bot.name} asked: ${a.message}`, time: Date.now(), from: bot.name });
-            S().updateBot(peer.id, { status: "working", preview: `Helping ${bot.name}…` });
-            const ans = await streamChat({ provider: peer.provider, model: peer.model, agentId: peer.agentId, baseUrl: peer.provider === "base44" ? S().settings.base44.baseUrl : undefined, apiKey: S().settings.keys[peer.provider], signal: ctl.signal, proxy: routeProxy(), proxyKey: S().settings.mcp?.token || "",
-              messages: [{ role: "system", content: peer.system + "\n\n" + (KNOWLEDGE[peer.knowledge ?? ""] ?? "") + `\nYou are answering a request from peer bot ${bot.name}. Be concise.` }, { role: "user", content: String(a.message) }] });
-            S().pushMsg(peer.id, { id: uid(), role: "assistant", content: ans, time: Date.now(), model: `${peer.provider}/${peer.model}` });
-            S().updateBot(peer.id, { status: "done", preview: ans.slice(0, 70), updatedAt: Date.now() });
-            result = ans; setStep(sid, { status: "done", detail: `${peer.name} replied` }); break;
+            const peer = S().bots.find((b) => b.name.toLowerCase() === String(a.bot ?? "").toLowerCase()) ?? S().bots.find((b) => b.name.toLowerCase().includes(String(a.bot ?? "").toLowerCase())) ?? bot;
+            const ans = await streamChat({
+              provider: peer.provider,
+              model: peer.model,
+              signal: ctl.signal,
+              messages: [{ role: "system", content: peer.system + "\n\n" + (KNOWLEDGE[peer.knowledge ?? ""] ?? "") + `\nFocus on this sub-task and answer thoroughly.` }, { role: "user", content: String(a.message) }],
+            });
+            result = ans;
+            setStep(sid, { status: "done", detail: `${peer.name} completed sub-task` });
+            break;
           }
         }
       } catch (e: any) {
@@ -421,16 +522,27 @@ ${hit.content}`; }
       msgs.push({ role: "user", content: `TOOL_RESULT ${call.name}:\n${result.slice(0, 9000)}` });
     }
     const secs = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+    const verdictMatch = finalText.match(/\b(GREEN|AMBER|RED)\b/);
+    s.recordEvent({
+      botId,
+      botName: bot.name,
+      kind: "complete",
+      durationMs: Date.now() - startedAt,
+      label: userText.slice(0, 60),
+      verdict: verdictMatch ? (verdictMatch[1] as "GREEN" | "AMBER" | "RED") : undefined,
+    });
     patch((m) => ({ ...m, content: finalText || m.content, time: Date.now(), reasoning: m.reasoning, model: `${m.model} · ${secs}s` }));
     const isActive = useRuntime.getState() && (window as any).__activeBot === botId && !document.hidden;
     S().updateBot(botId, { status: "done", preview: finalText.replace(/[#*`>|]/g, "").replace(/\s+/g, " ").slice(0, 90) || "Done", updatedAt: Date.now(), unread: isActive ? 0 : (S().bots.find((b) => b.id === botId)?.unread ?? 0) + 1 });
     notify(`${bot.name} finished`, finalText);
   } catch (e: any) {
     const aborted = ctl.signal.aborted;
-    let err = String(e?.message ?? e);
-    if (err === "Failed to fetch" || e?.name === "TypeError") err = `NETWORK:${bot.provider}`;
+    const err = String(e?.message ?? e);
+    if (!aborted) {
+      s.recordEvent({ botId, botName: bot.name, kind: "fail", durationMs: Date.now() - startedAt, label: err.slice(0, 80) });
+    }
     patch((m) => ({ ...m, error: aborted ? undefined : err, content: m.content || (aborted ? "_Stopped._" : "") }));
-    S().updateBot(botId, { status: aborted ? "idle" : "error", preview: aborted ? "Stopped" : err.startsWith("NO_KEY") ? "Add an API key to start" : "Something went wrong", updatedAt: Date.now() });
+    S().updateBot(botId, { status: aborted ? "idle" : "error", preview: aborted ? "Stopped" : err.slice(0, 60), updatedAt: Date.now() });
   } finally {
     const live = { ...R().live }; delete live[botId];
     const ctls = { ...R().controllers }; delete ctls[botId];
@@ -455,14 +567,32 @@ export function resolveApproval(stepId: string, ok: boolean) {
   if (fn) { fn(ok); const a = { ...R().approvals }; delete a[stepId]; R().set({ approvals: a }); }
 }
 
-/** Human takeover of the real Playwright computer (local server). x/y are 0..1 relative coords. */
-export async function takeover(action: "mouse" | "keys" | "scroll" | "back", args: Record<string, unknown> = {}) {
-  if (!R().serverOnline) { R().showToast("Start the local server to control the computer"); return; }
+/** Human takeover of the real live Chromium browser session. x/y are 0..1 relative coords. */
+export async function takeover(action: "mouse" | "keys" | "scroll" | "back" | "forward" | "reload", args: Record<string, unknown> = {}) {
   const b = R().browser;
   if (b) R().set({ browser: { ...b, loading: true, label: "You're in control" } });
   try {
-    const j = await srv(`/browser/${action}`, args);
+    let payload: Record<string, unknown>;
+    if (action === "mouse") payload = { action: "click", x: args.x, y: args.y };
+    else if (action === "keys") payload = { action: "type", text: args.text, submit: Boolean(args.enter) };
+    else if (action === "scroll") payload = { action: "scroll", dy: args.dy ?? 500 };
+    else payload = { action };
+    const j = await chromiumCall(payload);
     const cur = R().browser;
-    R().set({ browser: { botId: cur?.botId ?? "browser", botName: cur?.botName ?? "You", url: j.url, title: j.title, screenshot: j.screenshot, label: "You're in control", loading: false } });
-  } catch (e: any) { R().showToast(e?.message ?? "Action failed"); const c = R().browser; if (c) R().set({ browser: { ...c, loading: false } }); }
+    R().set({
+      browser: {
+        botId: cur?.botId ?? "nspace",
+        botName: cur?.botName ?? "Chromium",
+        url: j.url,
+        title: j.title,
+        screenshot: j.screenshot,
+        label: "Chromium · live",
+        loading: false,
+      },
+    });
+  } catch (e: any) {
+    R().showToast(e?.message ?? "Browser action failed");
+    const c = R().browser;
+    if (c) R().set({ browser: { ...c, loading: false } });
+  }
 }

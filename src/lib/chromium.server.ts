@@ -1,0 +1,319 @@
+import fs from "node:fs";
+import path from "node:path";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+
+export interface ChromiumSnapshot {
+  running: boolean;
+  url: string;
+  title: string;
+  screenshot: string; // data:image/jpeg;base64,...
+  text?: string;
+  profileId: string;
+  viewport: { width: number; height: number };
+}
+
+const VIEWPORT = { width: 1280, height: 800 };
+const DEFAULT_HOME = "https://www.google.com";
+
+function findChromiumExecutable(): string | undefined {
+  const candidates = [
+    "/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/google-chrome",
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  const baseDir = "/ms-playwright";
+  if (fs.existsSync(baseDir)) {
+    for (const entry of fs.readdirSync(baseDir)) {
+      const p1 = path.join(baseDir, entry, "chrome-headless-shell-linux64", "chrome-headless-shell");
+      const p2 = path.join(baseDir, entry, "chrome-linux", "chrome");
+      const p3 = path.join(baseDir, entry, "chrome-linux64", "chrome");
+      if (fs.existsSync(p1)) return p1;
+      if (fs.existsSync(p2)) return p2;
+      if (fs.existsSync(p3)) return p3;
+    }
+  }
+  return undefined;
+}
+
+function isSafeHttpUrl(raw: string): string {
+  const candidate = /^https?:\/\//i.test(raw) ? raw : `https://${raw.replace(/^\/+/, "")}`;
+  const parsed = new URL(candidate);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Only http and https URLs are allowed");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === "169.254.169.254" ||
+    host === "metadata.google.internal" ||
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "::1"
+  ) {
+    throw new Error("Blocked internal host");
+  }
+  return parsed.toString();
+}
+
+interface SessionState {
+  context: BrowserContext;
+  page: Page;
+  lastUsed: number;
+}
+
+const g = globalThis as unknown as {
+  __visaChromium?: {
+    browser: Browser | null;
+    launching: Promise<Browser> | null;
+    sessions: Map<string, SessionState>;
+    busy: Map<string, Promise<unknown>>;
+  };
+};
+
+if (!g.__visaChromium) {
+  g.__visaChromium = {
+    browser: null,
+    launching: null,
+    sessions: new Map(),
+    busy: new Map(),
+  };
+}
+
+const store = g.__visaChromium;
+
+async function getBrowser(): Promise<Browser> {
+  if (store.browser && store.browser.isConnected()) {
+    return store.browser;
+  }
+  if (store.launching) return store.launching;
+
+  const executablePath = findChromiumExecutable();
+  store.launching = chromium
+    .launch({
+      ...(executablePath ? { executablePath } : {}),
+      headless: true,
+      args: [
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        "--disable-blink-features=AutomationControlled",
+      ],
+    })
+    .then((b) => {
+      store.browser = b;
+      store.launching = null;
+      b.on("disconnected", () => {
+        store.browser = null;
+        store.sessions.clear();
+      });
+      return b;
+    })
+    .catch((err) => {
+      store.launching = null;
+      throw err;
+    });
+
+  return store.launching;
+}
+
+async function getSession(profileId = "default"): Promise<SessionState> {
+  const safeId = (profileId || "default").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || "default";
+  const existing = store.sessions.get(safeId);
+  if (existing && !existing.page.isClosed()) {
+    existing.lastUsed = Date.now();
+    return existing;
+  }
+
+  const browser = await getBrowser();
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    userAgent:
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    ignoreHTTPSErrors: true,
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  const state: SessionState = { context, page, lastUsed: Date.now() };
+  store.sessions.set(safeId, state);
+  return state;
+}
+
+async function capture(page: Page, profileId: string, includeText = false): Promise<ChromiumSnapshot> {
+  let buf: Buffer;
+  try {
+    buf = await page.screenshot({ type: "jpeg", quality: 72, timeout: 10000 });
+  } catch {
+    await page.waitForTimeout(250);
+    buf = await page.screenshot({ type: "jpeg", quality: 65, timeout: 10000 });
+  }
+  const url = page.url();
+  const title = await page.title().catch(() => "");
+  let text: string | undefined;
+  if (includeText) {
+    text = await page
+      .evaluate(() => (document.body?.innerText || "").replace(/\n{3,}/g, "\n\n").slice(0, 9000))
+      .catch(() => "");
+  }
+  return {
+    running: true,
+    url,
+    title,
+    screenshot: `data:image/jpeg;base64,${buf.toString("base64")}`,
+    ...(includeText ? { text } : {}),
+    profileId,
+    viewport: VIEWPORT,
+  };
+}
+
+export async function runChromiumAction(params: {
+  action:
+    | "start"
+    | "status"
+    | "screenshot"
+    | "goto"
+    | "search"
+    | "click"
+    | "type"
+    | "scroll"
+    | "back"
+    | "forward"
+    | "reload"
+    | "key";
+  profileId?: string;
+  url?: string;
+  query?: string;
+  x?: number;
+  y?: number;
+  text?: string;
+  selector?: string;
+  submit?: boolean;
+  dy?: number;
+  key?: string;
+}): Promise<ChromiumSnapshot> {
+  const profileId = (params.profileId || "default").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || "default";
+  const prev = store.busy.get(profileId) ?? Promise.resolve();
+
+  const task = prev
+    .catch(() => {})
+    .then(async (): Promise<ChromiumSnapshot> => {
+      const { page } = await getSession(profileId);
+
+      switch (params.action) {
+        case "start":
+        case "status": {
+          if (page.url() === "about:blank") {
+            const target = params.url ? isSafeHttpUrl(params.url) : DEFAULT_HOME;
+            await page.goto(target, { waitUntil: "domcontentloaded", timeout: 20000 }).catch(() => {});
+            await page.waitForTimeout(500);
+          }
+          return capture(page, profileId, false);
+        }
+        case "screenshot": {
+          if (page.url() === "about:blank") {
+            await page.goto(DEFAULT_HOME, { waitUntil: "domcontentloaded", timeout: 20000 }).catch(() => {});
+          }
+          return capture(page, profileId, false);
+        }
+        case "goto": {
+          const target = isSafeHttpUrl(params.url || DEFAULT_HOME);
+          await page.goto(target, { waitUntil: "domcontentloaded", timeout: 22000 });
+          await page.waitForTimeout(600);
+          return capture(page, profileId, true);
+        }
+        case "search": {
+          const q = (params.query || "").trim();
+          const url = `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+          await page.goto(url, { waitUntil: "domcontentloaded", timeout: 22000 });
+          await page.waitForTimeout(1000);
+          return capture(page, profileId, true);
+        }
+        case "click": {
+          if (typeof params.x === "number" && typeof params.y === "number") {
+            const px = Math.max(0, Math.min(VIEWPORT.width - 1, Math.round(params.x * VIEWPORT.width)));
+            const py = Math.max(0, Math.min(VIEWPORT.height - 1, Math.round(params.y * VIEWPORT.height)));
+            await page.mouse.click(px, py);
+            await page.waitForTimeout(650);
+          } else if (params.text) {
+            const targetText = params.text.trim();
+            const loc = page.getByText(targetText, { exact: false }).first();
+            await loc.click({ timeout: 6000 });
+            await page.waitForTimeout(650);
+          } else if (params.selector) {
+            await page.locator(params.selector).first().click({ timeout: 6000 });
+            await page.waitForTimeout(650);
+          }
+          return capture(page, profileId, true);
+        }
+        case "type": {
+          const val = String(params.text ?? "");
+          if (params.selector) {
+            const sel = params.selector.trim();
+            const locator =
+              /^[#.[]|^(input|textarea|button|select)/i.test(sel)
+                ? page.locator(sel).first()
+                : page
+                    .locator(
+                      `input[placeholder*="${sel}" i], textarea[placeholder*="${sel}" i], input[name*="${sel}" i], input[aria-label*="${sel}" i], input[type="search"], input[type="text"], textarea`,
+                    )
+                    .first();
+            await locator.click({ timeout: 5000 }).catch(() => {});
+            await locator.fill(val).catch(async () => {
+              await page.keyboard.type(val, { delay: 18 });
+            });
+          } else {
+            await page.keyboard.type(val, { delay: 18 });
+          }
+          if (params.submit) {
+            await page.keyboard.press("Enter");
+            await page.waitForTimeout(1000);
+          } else {
+            await page.waitForTimeout(250);
+          }
+          return capture(page, profileId, true);
+        }
+        case "scroll": {
+          const dy = typeof params.dy === "number" ? params.dy : 500;
+          await page.mouse.wheel(0, dy);
+          await page.waitForTimeout(300);
+          return capture(page, profileId, false);
+        }
+        case "back": {
+          await page.goBack({ waitUntil: "domcontentloaded", timeout: 10000 }).catch(() => {});
+          await page.waitForTimeout(350);
+          return capture(page, profileId, false);
+        }
+        case "forward": {
+          await page.goForward({ waitUntil: "domcontentloaded", timeout: 10000 }).catch(() => {});
+          await page.waitForTimeout(350);
+          return capture(page, profileId, false);
+        }
+        case "reload": {
+          await page.reload({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => {});
+          await page.waitForTimeout(450);
+          return capture(page, profileId, false);
+        }
+        case "key": {
+          if (params.key) {
+            await page.keyboard.press(params.key);
+            await page.waitForTimeout(350);
+          }
+          return capture(page, profileId, false);
+        }
+        default:
+          return capture(page, profileId, false);
+      }
+    });
+
+  store.busy.set(profileId, task);
+  try {
+    return await task;
+  } finally {
+    if (store.busy.get(profileId) === task) {
+      store.busy.delete(profileId);
+    }
+  }
+}

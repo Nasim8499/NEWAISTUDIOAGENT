@@ -1,16 +1,23 @@
-// nSpace service worker — app shell offline, API traffic always live.
-const VERSION = "nspace-v6";
+// VisaHOBe service worker — offline app shell, always-live /api/* traffic.
+const VERSION = "visahobe-v7";
 const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()).catch(() => self.skipWaiting()));
+  e.waitUntil(
+    caches
+      .open(VERSION)
+      .then((c) => c.addAll(SHELL))
+      .then(() => self.skipWaiting())
+      .catch(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(
-    caches.keys()
+    caches
+      .keys()
       .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
+      .then(() => self.clients.claim()),
   );
 });
 
@@ -24,6 +31,7 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
+  if (url.pathname.startsWith("/api/")) return;
 
   // Navigations: network first, cached shell when offline.
   if (req.mode === "navigate") {
@@ -34,12 +42,16 @@ self.addEventListener("fetch", (e) => {
           caches.open(VERSION).then((c) => c.put("/", copy)).catch(() => {});
           return res;
         })
-        .catch(() => caches.match("/").then((r) => r || new Response("Offline", { status: 503, headers: { "Content-Type": "text/plain" } })))
+        .catch(() =>
+          caches
+            .match("/")
+            .then((r) => r || new Response("Offline", { status: 503, headers: { "Content-Type": "text/plain" } })),
+        ),
     );
     return;
   }
 
-  // Assets: stale-while-revalidate.
+  // Static assets: stale-while-revalidate.
   e.respondWith(
     caches.match(req).then((hit) => {
       const net = fetch(req)
@@ -49,6 +61,6 @@ self.addEventListener("fetch", (e) => {
         })
         .catch(() => hit);
       return hit || net;
-    })
+    }),
   );
 });

@@ -1,8 +1,8 @@
 // @ts-nocheck
 /**
- * Perplexity-style dictation.
- * Speak Bangla → clean Bangla text in the chat box, with live interim words,
- * automatic punctuation and safe restart while the user keeps talking.
+ * Real-time Bangla & English voice dictation.
+ * Captures the base draft cleanly at start(), merges final + interim words without duplication,
+ * auto-restarts on short pauses, and preserves interim words on stop().
  */
 
 export type VoiceState = "idle" | "listening" | "paused" | "error";
@@ -14,23 +14,24 @@ export interface Dictation {
   listening: () => boolean;
 }
 
-const SR = () => (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+const SR = () =>
+  typeof window !== "undefined"
+    ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    : null;
 
 export function voiceSupported() {
-  return typeof window !== "undefined" && !!SR();
+  return !!SR();
 }
 
-/** Bangla-aware tidy-up: trim, collapse spaces, add danda, keep numbers/codes intact. */
 export function polish(text: string, lang: string) {
   let t = (text ?? "").replace(/\s+/g, " ").trim();
   if (!t) return t;
-  t = t.replace(/\s+([,.;:!?।])/g, "$1");           // no space before punctuation
-  t = t.replace(/([,.;:!?।])(?=[^\s])/g, "$1 ");      // one space after punctuation
+  t = t.replace(/\s+([,.;:!?।])/g, "$1");
+  t = t.replace(/([,.;:!?।])(?=[^\s])/g, "$1 ");
   t = t.replace(/\s+/g, " ").trim();
   if (lang.startsWith("bn")) {
-    t = t.replace(/\.\s*$/g, "।").replace(/\?$/g, "?");  // full stop → danda
+    t = t.replace(/\.\s*$/g, "।");
     if (!/[।!?]$/.test(t)) t += "।";
-    t = t.replace(/\bকি\b/g, "কি");                       // keep natural Bangla spelling
   } else {
     t = t.charAt(0).toUpperCase() + t.slice(1);
     if (!/[.!?]$/.test(t)) t += ".";
@@ -40,7 +41,7 @@ export function polish(text: string, lang: string) {
 
 export function pickLang(pref: "bn-BD" | "en-US" | "auto") {
   if (pref === "auto") {
-    const nav = (navigator.language || "en-US").toLowerCase();
+    const nav = (typeof navigator !== "undefined" ? navigator.language || "en-US" : "en-US").toLowerCase();
     return nav.startsWith("bn") ? "bn-BD" : nav;
   }
   return pref;
@@ -57,26 +58,22 @@ export function createDictation(opts: {
   const Recognition = SR();
   let rec: any = null;
   let active = false;
+  let baseSnapshot = "";
   let finalText = "";
+  let lastSpoken = "";
   let restarting = false;
 
-  const emit = (interim: string, done: boolean) => {
-    const base = opts.getBase();
-    const spoken = opts.punctuate ? polish(interim, pickLang(opts.lang)) : interim;
-    const joined = [base.trim(), spoken.trim()].filter(Boolean).join(base.trim() ? " " : "");
+  const emit = (spokenRaw: string, done: boolean) => {
+    const raw = (spokenRaw ?? "").trim();
+    if (!raw && done) return;
+    lastSpoken = raw;
+    const spoken = opts.punctuate && raw ? polish(raw, pickLang(opts.lang)) : raw;
+    const joined = [baseSnapshot, spoken].filter(Boolean).join(baseSnapshot ? " " : "");
     opts.onText(joined, done);
   };
 
-  const start = () => {
-    if (!Recognition) { opts.onError?.("This browser has no speech recognition — Chrome, Edge, Safari 16+ or the installed app work best"); return; }
-    if (active) return;
-    active = true;
-    finalText = "";
-    opts.onState("listening");
-    build();
-  };
-
   const build = () => {
+    if (!Recognition) return;
     const lang = pickLang(opts.lang);
     const r = new Recognition();
     r.lang = lang;
@@ -92,34 +89,84 @@ export function createDictation(opts: {
         if (res.isFinal) finalText += (finalText ? " " : "") + chunk.trim();
         else interim += chunk;
       }
-      emit(finalText + (interim ? (finalText ? " " : "") + interim : ""), false);
+      const combined = [finalText, interim.trim()].filter(Boolean).join(" ");
+      emit(combined, false);
     };
+
     r.onerror = (e: any) => {
       const code = e?.error ?? "error";
       if (code === "no-speech" || code === "aborted") return;
       if (code === "not-allowed" || code === "service-not-allowed") {
-        active = false; opts.onState("error"); opts.onError?.("Microphone permission is blocked — allow mic access in the browser"); return;
+        active = false;
+        opts.onState("error");
+        opts.onError?.("Microphone permission blocked — allow mic access in your browser.");
+        return;
+      }
+      if (code === "audio-capture") {
+        active = false;
+        opts.onState("error");
+        opts.onError?.("No microphone detected.");
+        return;
       }
       opts.onError?.(`Voice: ${code}`);
     };
+
     r.onend = () => {
-      if (!active) { opts.onState("idle"); return; }
-      // Chrome stops after a pause: keep listening while the user holds the session
+      if (!active) {
+        opts.onState("idle");
+        return;
+      }
       if (!restarting) {
         restarting = true;
-        setTimeout(() => { restarting = false; if (active) { try { build(); } catch { active = false; opts.onState("idle"); } } }, 220);
+        setTimeout(() => {
+          restarting = false;
+          if (active) {
+            try {
+              build();
+            } catch {
+              active = false;
+              opts.onState("idle");
+            }
+          }
+        }, 200);
       }
     };
+
     rec = r;
-    try { r.start(); } catch { /* already started */ }
+    try {
+      r.start();
+    } catch {
+      // already started
+    }
+  };
+
+  const start = () => {
+    if (!Recognition) {
+      opts.onError?.("Voice input requires Chrome, Edge, Safari 16+ or the installed app.");
+      return;
+    }
+    if (active) return;
+    active = true;
+    baseSnapshot = (opts.getBase() || "").trim();
+    finalText = "";
+    lastSpoken = "";
+    opts.onState("listening");
+    build();
   };
 
   const stop = () => {
+    if (!active) return;
     active = false;
-    try { rec?.stop(); } catch { /* noop */ }
+    try {
+      rec?.stop();
+    } catch {
+      // noop
+    }
     rec = null;
     opts.onState("idle");
-    emit(finalText, true);
+    if (lastSpoken || finalText) {
+      emit(finalText || lastSpoken, true);
+    }
   };
 
   return { start, stop, toggle: () => (active ? stop() : start()), listening: () => active };
@@ -127,10 +174,6 @@ export function createDictation(opts: {
 
 export type VoiceCommand = "send" | "clear" | null;
 
-/**
- * Voice text commands: say "…পাঠাও" to send, "মুছো" to clear.
- * The command word is stripped from the message text.
- */
 export function parseVoiceCommand(text: string): { text: string; command: VoiceCommand } {
   const t = (text ?? "").trim();
   const send = /(পাঠিয়ে\s*দাও|পাঠাও|সেন্ড\s*করো|send\s*(it|message|now)?|submit)\s*[।.!?]?$/i;

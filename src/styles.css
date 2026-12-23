@@ -3,9 +3,11 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Noto Sans Bengali", "Hind Siliguri", "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Hind Siliguri", "Noto Sans Bengali", "Segoe UI", Roboto, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Hind Siliguri", -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
   --font-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
 }
+.font-display { font-family: var(--font-display); letter-spacing: -0.025em; }
 @theme inline {
   --color-surface: var(--surface);
   --color-surface2: var(--surface2);
@@ -74,9 +76,29 @@ select option { color: #000; }
     radial-gradient(at 12% 95%, #2e230c 0, transparent 40%),
     #060608;
 }
-.blob { position: absolute; border-radius: 9999px; filter: blur(60px); opacity: .55; pointer-events: none; animation: float 22s ease-in-out infinite; }
-.dark .blob { opacity: .35; }
-@keyframes float { 0%,100% { transform: translate(0,0) scale(1); } 33% { transform: translate(60px,-40px) scale(1.1); } 66% { transform: translate(-40px,50px) scale(.95); } }
+.blob { position: absolute; border-radius: 9999px; filter: blur(72px); opacity: .58; pointer-events: none; will-change: transform, opacity; animation: gemini-drift 18s ease-in-out infinite; }
+.dark .blob { opacity: .40; }
+@keyframes gemini-drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); opacity: .52; }
+  33% { transform: translate3d(70px, -48px, 0) scale(1.16) rotate(12deg); opacity: .68; }
+  66% { transform: translate3d(-55px, 56px, 0) scale(0.92) rotate(-8deg); opacity: .46; }
+}
+.app-bg::before {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  pointer-events: none;
+  background: conic-gradient(from 0deg at 50% 50%, rgba(122,168,255,.16), rgba(255,158,199,.14), rgba(142,240,207,.16), rgba(122,168,255,.16));
+  filter: blur(90px);
+  animation: gemini-aura 28s linear infinite;
+  will-change: transform;
+}
+.dark .app-bg::before {
+  background: conic-gradient(from 0deg at 50% 50%, rgba(19,38,92,.32), rgba(59,24,71,.28), rgba(11,58,51,.30), rgba(19,38,92,.32));
+}
+@keyframes gemini-aura {
+  to { transform: rotate(360deg); }
+}
 
 .lg-panel {
   background: var(--glass);
@@ -156,6 +178,19 @@ select option { color: #000; }
 .scanline::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent, rgba(0,122,255,.13), transparent); animation: scan 1.8s linear infinite; pointer-events: none; }
 .click-ripple { position: absolute; width: 34px; height: 34px; border-radius: 9999px; border: 3px solid #007aff; animation: ripple .7s ease-out forwards; pointer-events: none; }
 .flow-line { background-image: linear-gradient(90deg, var(--accent) 50%, transparent 50%); background-size: 12px 2px; animation: dash .6s linear infinite; }
+.gemini-orb {
+  background: linear-gradient(135deg, #0a84ff, #5e5ce6, #bf5af2, #34c759);
+  background-size: 300% 300%;
+  box-shadow: 0 0 18px rgba(94, 92, 230, .45);
+  animation: gemini-orb-spin 2.2s ease-in-out infinite;
+}
+@keyframes gemini-orb-spin {
+  0%, 100% { background-position: 0% 50%; transform: scale(.92); }
+  50% { background-position: 100% 50%; transform: scale(1.12); }
+}
+.gemini-stream {
+  animation: fade-in .22s ease-out both;
+}
 
 /* ---------- Markdown ---------- */
 .md { font-size: 15.5px; line-height: 1.65; color: var(--label); word-wrap: break-word; }
@@ -240,10 +275,15 @@ select option { color: #000; }
 @keyframes fs-open { from { opacity: 0; transform: scale(.965); } to { opacity: 1; transform: none; } }
 @keyframes fs-sheet { from { opacity: 0; transform: translateY(16px) scale(.985); } to { opacity: 1; transform: none; } }
 @keyframes fs-bar { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+@keyframes browser-zoom-in {
+  0% { opacity: 0; transform: scale(.86) translateY(22px); filter: blur(6px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); filter: blur(0); }
+}
 .fs-open { animation: fs-open .42s cubic-bezier(.2,.9,.25,1) both; will-change: transform, opacity; }
 .fs-sheet { animation: fs-sheet .48s cubic-bezier(.2,.9,.25,1) both; will-change: transform, opacity; }
 .fs-bar { animation: fs-bar .34s cubic-bezier(.2,.9,.25,1) both; }
-@media (prefers-reduced-motion: reduce) { .fs-open, .fs-sheet, .fs-bar { animation-duration: .01ms !important; } }
+.browser-zoom-in { animation: browser-zoom-in .38s cubic-bezier(.18,1.08,.28,1) both; will-change: transform, opacity; }
+@media (prefers-reduced-motion: reduce) { .fs-open, .fs-sheet, .fs-bar, .browser-zoom-in { animation-duration: .01ms !important; } }
 
 /* ------------------------------------------------------------------ *
  * iOS 26 polish: native materials, spring motion, standalone chrome  *

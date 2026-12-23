@@ -6,10 +6,10 @@ const App = lazy(() => import("@/grok/App"));
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "N Space · AI Agents" },
-      { name: "description", content: "Multi-agent AI teammates — OpenAI, Gemini, Mistral, DeepSeek and Base44 Superagent, with live Playwright computers, visa, legal, research, PDF and Google Workspace agents." },
-      { property: "og:title", content: "N Space · AI Agents" },
-      { property: "og:description", content: "Multi-agent AI teammates for visa, legal, research and PDF work." },
+      { title: "VisaHOBe Agent" },
+      { name: "description", content: "Real-time visa intelligence, document assessment, live browser, and specialized AI agents." },
+      { property: "og:title", content: "VisaHOBe Agent" },
+      { property: "og:description", content: "Real-time visa intelligence, document assessment, and live browser agents." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],

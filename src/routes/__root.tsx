@@ -78,18 +78,24 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" },
-      { title: "N Space · AI Agents" },
-      { name: "description", content: "Multi-agent AI teammates with live Playwright computers, visa, legal, research, PDF and GitHub agents." },
+      { title: "VisaHOBe Agent" },
+      { name: "description", content: "Clean, real-time visa intelligence, document assessment, live browser, and specialized AI agents." },
       { name: "theme-color", content: "#eef1f8", media: "(prefers-color-scheme: light)" },
       { name: "theme-color", content: "#060608", media: "(prefers-color-scheme: dark)" },
       { name: "color-scheme", content: "light dark" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
-      { name: "apple-mobile-web-app-title", content: "nSpace" },
+      { name: "apple-mobile-web-app-title", content: "VisaHOBe" },
       { name: "format-detection", content: "telephone=no" },
     ],
     links: [
+      { rel: "preconnect", href: "https://fonts.googleapis.com" },
+      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap",
+      },
       {
         rel: "stylesheet",
         href: appCss,

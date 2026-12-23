@@ -6,7 +6,7 @@ import { checkServer, quickBrowse, runBot } from "../lib/agent";
 import { testKey } from "../lib/providers";
 import BotAvatar from "./BotAvatar";
 import { LargeTitle, Group, Row, Toggle, Sheet, Field, inputCls, Pill, Segmented } from "./ui";
-import { LiveScreen } from "./ComputerPanel";
+import { LiveScreen, CountryCardsGrid } from "./ComputerPanel";
 import SetupStatus from "./SetupStatus";
 import { cn } from "../utils/cn";
 
@@ -51,8 +51,17 @@ export function BrowserView({ onOpenBot }: { onOpenBot: (id: string) => void }) 
 
   return (
     <div className="h-full overflow-y-auto pb-10">
-      <LargeTitle title="Computer & Browser" sub="Watch Agents browse in real time — click the screen to take control (local server)."
-        right={<button onClick={() => { if (botId) onOpenBot(botId); useRuntime.getState().set({ computerFull: true, rightTab: "computer" }); }} className="press mb-1.5 flex items-center gap-1.5 rounded-full bg-[#007aff] px-3.5 py-2 text-[13.5px] font-semibold text-white shadow-[0_6px_18px_rgba(0,122,255,.35)]"><Maximize2 size={14} />Full screen</button>} />
+      <LargeTitle title="Operating Countries & Browser" sub="Tap any country to launch its official portal in the live browser."
+        right={<button onClick={() => { if (botId) onOpenBot(botId); useRuntime.getState().set({ computerFull: true, rightTab: "computer" }); }} className="press mb-1.5 flex items-center gap-1.5 rounded-full bg-[#007aff] px-3.5 py-2 text-[13.5px] font-semibold text-white shadow-[0_6px_18px_rgba(0,122,255,.35)]"><Maximize2 size={14} />Open Live</button>} />
+      <div className="mx-4 mb-5 md:mx-7">
+        <CountryCardsGrid
+          botId={botId}
+          onSelect={() => {
+            if (botId) onOpenBot(botId);
+            useRuntime.getState().set({ computerFull: true, rightTab: "computer" });
+          }}
+        />
+      </div>
       <div className="mx-4 mb-6 md:mx-7"><LiveScreen interactive /></div>
       <ServerCard />
 
@@ -153,33 +162,50 @@ export function RoutinesView() {
 }
 
 // ---------------- Connections ----------------
-function KeyRow({ p }: { p: Provider }) {
-  const key = useStore((s) => s.settings.keys[p]);
-  const setSettings = useStore((s) => s.setSettings);
-  const useProxy = useStore((s) => s.settings.server.useProxy);
-  const online = useRuntime((s) => s.serverOnline);
-  const [show, setShow] = useState(false);
+function ServerProviderRow({ p }: { p: Provider }) {
+  const aiStatus = useRuntime((s) => s.aiStatus);
   const [state, setState] = useState<"idle" | "testing" | "ok" | "fail">("idle");
   const [msg, setMsg] = useState("");
+  const configured =
+    p === "opencode" ? !!aiStatus?.opencode
+    : p === "gemini" ? !!aiStatus?.gemini
+    : true;
+  const statusLabel =
+    p === "opencode" ? (configured ? "Server Secret Active" : "Free Fallback Ready")
+    : p === "gemini" ? (configured ? "Server Secret Active" : "Add GEMINI_API_KEY in Secrets")
+    : (aiStatus?.openrouter ? "OpenRouter Free Ready" : "Free Router Ready");
+
   const test = async () => {
     setState("testing"); setMsg("");
-    try { await testKey(p, key, useProxy && online ? useStore.getState().settings.server.url : null); setState("ok"); setMsg("Connected"); }
-    catch (e: any) { setState("fail"); const m = String(e?.message ?? e); setMsg(m === "Failed to fetch" ? "Blocked by browser (CORS) — enable local server proxy" : m.slice(0, 140)); }
+    try {
+      const reply = await testKey(p);
+      setState("ok");
+      setMsg(`Connected · ${reply.slice(0, 40)}`);
+    } catch (e: any) {
+      setState("fail");
+      setMsg(String(e?.message ?? e).slice(0, 140));
+    }
   };
+
   return (
-    <div className="px-4 py-3">
+    <div className="px-4 py-3.5">
       <div className="flex items-center gap-3">
-        <span className="flex h-[29px] w-[29px] items-center justify-center rounded-[7px] text-[13px] font-bold text-white" style={{ background: PROVIDERS[p].color }}>{PROVIDERS[p].label[0]}</span>
-        <div className="flex-1 text-[16px] font-medium">{PROVIDERS[p].label}</div>
-        {key ? <span className="text-[13px] font-medium text-[#34c759]">Saved</span> : <a href={PROVIDERS[p].keyUrl} target="_blank" rel="noreferrer" className="text-[13px] text-[#007aff]">Get key ↗</a>}
+        <span className="flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-[9px] text-[13px] font-bold text-white" style={{ background: PROVIDERS[p].color }}>{PROVIDERS[p].label[0]}</span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[15.5px] font-semibold">{PROVIDERS[p].label}</span>
+            <span className="rounded-full bg-[#34c759]/12 px-2 py-0.5 text-[11px] font-semibold text-[#34c759]">{PROVIDERS[p].badge}</span>
+          </div>
+          <div className="mt-0.5 text-[12.5px] text-label2">{PROVIDERS[p].desc}</div>
+        </div>
+        <button disabled={state === "testing"} onClick={test} className="press shrink-0 rounded-full bg-grouped px-3.5 py-1.5 text-[13px] font-semibold text-[#007aff] disabled:opacity-40">
+          {state === "testing" ? <Loader2 size={13} className="animate-spin" /> : "Test"}
+        </button>
       </div>
-      <div className="mt-2 flex items-center gap-2 rounded-[10px] bg-grouped px-3">
-        <KeyRound size={14} className="shrink-0 text-label2" />
-        <input type={show ? "text" : "password"} value={key} autoComplete="off" spellCheck={false} placeholder={PROVIDERS[p].keyHint}
-          onChange={(e) => { setState("idle"); const v = e.target.value.trim(); setSettings((s) => ({ ...s, keys: { ...s.keys, [p]: v } })); }}
-          className="h-10 w-full bg-transparent font-mono text-[14px] outline-none placeholder:text-label3" />
-        <button onClick={() => setShow(!show)} className="text-label2">{show ? <EyeOff size={16} /> : <Eye size={16} />}</button>
-        <button disabled={!key || state === "testing"} onClick={test} className="press shrink-0 rounded-full bg-surface px-3 py-1 text-[13px] font-semibold text-[#007aff] shadow-sm disabled:opacity-40">{state === "testing" ? <Loader2 size={13} className="animate-spin" /> : "Test"}</button>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-label2">
+        <span className={cn("h-1.5 w-1.5 rounded-full", configured ? "bg-[#34c759]" : p === "gemini" ? "bg-[#ff9500]" : "bg-[#34c759]")} />
+        <span>{statusLabel}</span>
+        <span className="text-label3">· {PROVIDERS[p].models.join(", ")}</span>
       </div>
       {msg && <div className={cn("mt-1.5 flex items-center gap-1 text-[12.5px]", state === "ok" ? "text-[#34c759]" : "text-[#ff3b30]")}>{state === "ok" ? <CheckCircle2 size={13} /> : <XCircle size={13} />}{msg}</div>}
     </div>
@@ -189,6 +215,7 @@ function KeyRow({ p }: { p: Provider }) {
 export function ConnectionsView({ onOpenProfile }: { onOpenProfile?: () => void } = {}) {
   const settings = useStore((s) => s.settings);
   const setSettings = useStore((s) => s.setSettings);
+  const aiStatus = useRuntime((s) => s.aiStatus);
   const toast = useRuntime((s) => s.showToast);
   const [waOpen, setWaOpen] = useState(false);
   const wa = settings.whatsapp;
@@ -196,16 +223,32 @@ export function ConnectionsView({ onOpenProfile }: { onOpenProfile?: () => void 
 
   return (
     <div className="h-full overflow-y-auto pb-10">
-      <LargeTitle title="Connections" sub="Keys are stored only on this device and sent directly to each provider." />
-      <div className="mx-4 mb-5 md:mx-7">
-        <div className="lg-panel flex items-center gap-3 rounded-[18px] p-3.5">
-          <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-[#5e5ce6] text-white"><Plug size={19} /></span>
-          <div className="min-w-0 flex-1"><div className="text-[15px] font-semibold">All connectors</div><div className="truncate text-[12.5px] text-label2">GitHub, Exa, Base44, Telegram, Slack, Notion and more in your profile</div></div>
-          <button onClick={onOpenProfile} className="press rounded-full bg-grouped px-3 py-1.5 text-[13px] font-semibold text-[#007aff]">Open</button>
-        </div>
-      </div>
+      <LargeTitle title="Models & Server" sub="All AI providers run securely through the server — add secrets in Settings > Secrets, never in the browser." />
       <div className="px-4 md:px-7">
-        <SetupStatus onFix={() => document.getElementById("ai-keys")?.scrollIntoView({ behavior: "smooth", block: "start" })} />
+        <SetupStatus />
+
+        <div id="ai-keys" />
+        <Group header="Free & Open-Source Models (Server-Managed)" footer="OPENCODE_API_KEY, OPENCODE_API_KEY_FALLBACK, GEMINI_API_KEY, OPENROUTER_API_KEY, and RUN_CLOUD_API_KEY are read strictly from server environment variables.">
+          {(Object.keys(PROVIDERS) as Provider[]).map((p) => <ServerProviderRow key={p} p={p} />)}
+        </Group>
+
+        <div className="mb-7 flex items-center gap-4 rounded-[20px] bg-surface p-4 shadow-[0_1px_2px_rgba(0,0,0,.04)]">
+          <span className={cn("flex h-11 w-11 items-center justify-center rounded-[12px] text-white", aiStatus?.runCloud ? "bg-[#007aff]" : "bg-[#8e8e93]")}><Server size={22} /></span>
+          <div className="min-w-0 flex-1">
+            <div className="text-[16px] font-semibold">Run Cloud runner</div>
+            <div className="text-[13px] text-label2">
+              {aiStatus?.runCloud && aiStatus?.runCloudKey
+                ? "Connected · api.run.cloud ready for cloud browsing & inference"
+                : aiStatus?.runCloud
+                  ? "Endpoint set (api.run.cloud) · add RUN_CLOUD_API_KEY in Secrets to enable"
+                  : "Optional cloud browser runner · configure RUN_CLOUD_API_URL & RUN_CLOUD_API_KEY"}
+            </div>
+          </div>
+          <span className={cn("rounded-full px-3 py-1 text-[12px] font-semibold", aiStatus?.runCloudKey ? "bg-[#34c759]/12 text-[#34c759]" : "bg-fill text-label2")}>
+            {aiStatus?.runCloudKey ? "Active" : "Optional"}
+          </span>
+        </div>
+
         <div className="mb-7 flex items-center gap-4 rounded-[20px] bg-surface p-4 shadow-[0_1px_2px_rgba(0,0,0,.04)]">
           <span className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#25d366] text-white"><MessageCircle size={26} fill="white" /></span>
           <div className="min-w-0 flex-1">
@@ -214,18 +257,13 @@ export function ConnectionsView({ onOpenProfile }: { onOpenProfile?: () => void 
           </div>
           {wa.connected ? <Pill color="#34c759" onClick={() => setWaOpen(true)}>Manage</Pill> : <button onClick={() => setWaOpen(true)} className="press rounded-full bg-[#25d366] px-4 py-2 text-[14px] font-semibold text-white">Connect</button>}
         </div>
-
-        <div id="ai-keys" />
-        <Group header="AI providers · real-time API keys">
-          {(Object.keys(PROVIDERS) as Provider[]).map((p) => <KeyRow key={p} p={p} />)}
-        </Group>
       </div>
 
       <ServerCard />
       <div className="px-4 md:px-7">
-        <Group footer="If a provider blocks direct browser requests (CORS), route calls through your local server.">
+        <Group footer="Optional localhost Playwright server for direct real-Chromium clicking and typing.">
           <Field label="Server URL"><input value={settings.server.url} onChange={(e) => setSettings((s) => ({ ...s, server: { ...s.server, url: e.target.value } }))} className={inputCls} /></Field>
-          <Row title="Route API calls through local server" right={<Toggle on={settings.server.useProxy} onChange={(v) => setSettings((s) => ({ ...s, server: { ...s.server, useProxy: v } }))} />} />
+          <Row title="Prefer local Playwright when online" right={<Toggle on={settings.server.useProxy} onChange={(v) => setSettings((s) => ({ ...s, server: { ...s.server, useProxy: v } }))} />} />
         </Group>
       </div>
 
@@ -268,7 +306,7 @@ export function SettingsView() {
 
   const exportData = () => {
     const s = useStore.getState();
-    const data = JSON.stringify({ bots: s.bots, threads: s.threads, docs: s.docs, routines: s.routines, settings: { ...s.settings, keys: { openai: "", deepseek: "", mistral: "", gemini: "", base44: "" } } }, null, 2);
+    const data = JSON.stringify({ bots: s.bots, threads: s.threads, docs: s.docs, routines: s.routines, settings: { ...s.settings, keys: {} } }, null, 2);
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type: "application/json" })); a.download = `nspace-backup-${Date.now()}.json`; a.click();
   };
   const importData = () => {
