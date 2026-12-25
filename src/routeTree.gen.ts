@@ -10,11 +10,59 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiBrowseRouteImport } from './routes/api/browse'
+import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiChromiumRouteImport } from './routes/api/chromium'
+import { Route as ApiExtractDocRouteImport } from './routes/api/extract-doc'
+import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as ApiSearchRouteImport } from './routes/api/search'
+import { Route as ApiSkillsRouteImport } from './routes/api/skills'
+import { Route as ApiVisaAnalyzeRouteImport } from './routes/api/visa-analyze'
 import { Route as LovableEmailTransactionalPreviewRouteImport } from './routes/lovable/email/transactional/preview'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBrowseRoute = ApiBrowseRouteImport.update({
+  id: '/api/browse',
+  path: '/api/browse',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiChatRoute = ApiChatRouteImport.update({
+  id: '/api/chat',
+  path: '/api/chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiChromiumRoute = ApiChromiumRouteImport.update({
+  id: '/api/chromium',
+  path: '/api/chromium',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiExtractDocRoute = ApiExtractDocRouteImport.update({
+  id: '/api/extract-doc',
+  path: '/api/extract-doc',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiHealthRoute = ApiHealthRouteImport.update({
+  id: '/api/health',
+  path: '/api/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSearchRoute = ApiSearchRouteImport.update({
+  id: '/api/search',
+  path: '/api/search',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSkillsRoute = ApiSkillsRouteImport.update({
+  id: '/api/skills',
+  path: '/api/skills',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiVisaAnalyzeRoute = ApiVisaAnalyzeRouteImport.update({
+  id: '/api/visa-analyze',
+  path: '/api/visa-analyze',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LovableEmailTransactionalPreviewRoute =
@@ -26,27 +74,90 @@ const LovableEmailTransactionalPreviewRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/browse': typeof ApiBrowseRoute
+  '/api/chat': typeof ApiChatRoute
+  '/api/chromium': typeof ApiChromiumRoute
+  '/api/extract-doc': typeof ApiExtractDocRoute
+  '/api/health': typeof ApiHealthRoute
+  '/api/search': typeof ApiSearchRoute
+  '/api/skills': typeof ApiSkillsRoute
+  '/api/visa-analyze': typeof ApiVisaAnalyzeRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/browse': typeof ApiBrowseRoute
+  '/api/chat': typeof ApiChatRoute
+  '/api/chromium': typeof ApiChromiumRoute
+  '/api/extract-doc': typeof ApiExtractDocRoute
+  '/api/health': typeof ApiHealthRoute
+  '/api/search': typeof ApiSearchRoute
+  '/api/skills': typeof ApiSkillsRoute
+  '/api/visa-analyze': typeof ApiVisaAnalyzeRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/browse': typeof ApiBrowseRoute
+  '/api/chat': typeof ApiChatRoute
+  '/api/chromium': typeof ApiChromiumRoute
+  '/api/extract-doc': typeof ApiExtractDocRoute
+  '/api/health': typeof ApiHealthRoute
+  '/api/search': typeof ApiSearchRoute
+  '/api/skills': typeof ApiSkillsRoute
+  '/api/visa-analyze': typeof ApiVisaAnalyzeRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/lovable/email/transactional/preview'
+  fullPaths:
+    | '/'
+    | '/api/browse'
+    | '/api/chat'
+    | '/api/chromium'
+    | '/api/extract-doc'
+    | '/api/health'
+    | '/api/search'
+    | '/api/skills'
+    | '/api/visa-analyze'
+    | '/lovable/email/transactional/preview'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/lovable/email/transactional/preview'
-  id: '__root__' | '/' | '/lovable/email/transactional/preview'
+  to:
+    | '/'
+    | '/api/browse'
+    | '/api/chat'
+    | '/api/chromium'
+    | '/api/extract-doc'
+    | '/api/health'
+    | '/api/search'
+    | '/api/skills'
+    | '/api/visa-analyze'
+    | '/lovable/email/transactional/preview'
+  id:
+    | '__root__'
+    | '/'
+    | '/api/browse'
+    | '/api/chat'
+    | '/api/chromium'
+    | '/api/extract-doc'
+    | '/api/health'
+    | '/api/search'
+    | '/api/skills'
+    | '/api/visa-analyze'
+    | '/lovable/email/transactional/preview'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiBrowseRoute: typeof ApiBrowseRoute
+  ApiChatRoute: typeof ApiChatRoute
+  ApiChromiumRoute: typeof ApiChromiumRoute
+  ApiExtractDocRoute: typeof ApiExtractDocRoute
+  ApiHealthRoute: typeof ApiHealthRoute
+  ApiSearchRoute: typeof ApiSearchRoute
+  ApiSkillsRoute: typeof ApiSkillsRoute
+  ApiVisaAnalyzeRoute: typeof ApiVisaAnalyzeRoute
   LovableEmailTransactionalPreviewRoute: typeof LovableEmailTransactionalPreviewRoute
 }
 
@@ -57,6 +168,62 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/browse': {
+      id: '/api/browse'
+      path: '/api/browse'
+      fullPath: '/api/browse'
+      preLoaderRoute: typeof ApiBrowseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/chat': {
+      id: '/api/chat'
+      path: '/api/chat'
+      fullPath: '/api/chat'
+      preLoaderRoute: typeof ApiChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/chromium': {
+      id: '/api/chromium'
+      path: '/api/chromium'
+      fullPath: '/api/chromium'
+      preLoaderRoute: typeof ApiChromiumRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/extract-doc': {
+      id: '/api/extract-doc'
+      path: '/api/extract-doc'
+      fullPath: '/api/extract-doc'
+      preLoaderRoute: typeof ApiExtractDocRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/health': {
+      id: '/api/health'
+      path: '/api/health'
+      fullPath: '/api/health'
+      preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/search': {
+      id: '/api/search'
+      path: '/api/search'
+      fullPath: '/api/search'
+      preLoaderRoute: typeof ApiSearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/skills': {
+      id: '/api/skills'
+      path: '/api/skills'
+      fullPath: '/api/skills'
+      preLoaderRoute: typeof ApiSkillsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/visa-analyze': {
+      id: '/api/visa-analyze'
+      path: '/api/visa-analyze'
+      fullPath: '/api/visa-analyze'
+      preLoaderRoute: typeof ApiVisaAnalyzeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/lovable/email/transactional/preview': {
@@ -71,6 +238,14 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiBrowseRoute: ApiBrowseRoute,
+  ApiChatRoute: ApiChatRoute,
+  ApiChromiumRoute: ApiChromiumRoute,
+  ApiExtractDocRoute: ApiExtractDocRoute,
+  ApiHealthRoute: ApiHealthRoute,
+  ApiSearchRoute: ApiSearchRoute,
+  ApiSkillsRoute: ApiSkillsRoute,
+  ApiVisaAnalyzeRoute: ApiVisaAnalyzeRoute,
   LovableEmailTransactionalPreviewRoute: LovableEmailTransactionalPreviewRoute,
 }
 export const routeTree = rootRouteImport
