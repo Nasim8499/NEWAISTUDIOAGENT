@@ -7,12 +7,18 @@ export interface ChromiumSnapshot {
   url: string;
   title: string;
   screenshot: string; // data:image/jpeg;base64,...
-  text?: string | undefined;
+  text?: string;
   profileId: string;
+  mobile: boolean;
   viewport: { width: number; height: number };
 }
 
-const VIEWPORT = { width: 1280, height: 800 };
+const VIEWPORT_DESKTOP = { width: 1280, height: 800 };
+const VIEWPORT_MOBILE = { width: 412, height: 892 };
+const UA_DESKTOP =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const UA_MOBILE =
+  "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 const DEFAULT_HOME = "https://www.google.com";
 
 function findChromiumExecutable(): string | undefined {
@@ -61,6 +67,7 @@ function isSafeHttpUrl(raw: string): string {
 interface SessionState {
   context: BrowserContext;
   page: Page;
+  mobile: boolean;
   lastUsed: number;
 }
 
@@ -120,29 +127,33 @@ async function getBrowser(): Promise<Browser> {
   return store.launching;
 }
 
-async function getSession(profileId = "default"): Promise<SessionState> {
-  const safeId = (profileId || "default").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || "default";
-  const existing = store.sessions.get(safeId);
+async function getSession(profileId = "au", mobile = false): Promise<SessionState> {
+  const safeId = (profileId || "au").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || "au";
+  const key = `${safeId}:${mobile ? "m" : "d"}`;
+  const existing = store.sessions.get(key);
   if (existing && !existing.page.isClosed()) {
     existing.lastUsed = Date.now();
     return existing;
   }
 
   const browser = await getBrowser();
+  const vp = mobile ? VIEWPORT_MOBILE : VIEWPORT_DESKTOP;
   const context = await browser.newContext({
-    viewport: VIEWPORT,
-    userAgent:
-      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    viewport: vp,
+    userAgent: mobile ? UA_MOBILE : UA_DESKTOP,
+    isMobile: mobile,
+    hasTouch: mobile,
+    deviceScaleFactor: mobile ? 2 : 1,
     ignoreHTTPSErrors: true,
   });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
-  const state: SessionState = { context, page, lastUsed: Date.now() };
-  store.sessions.set(safeId, state);
+  const state: SessionState = { context, page, mobile, lastUsed: Date.now() };
+  store.sessions.set(key, state);
   return state;
 }
 
-async function capture(page: Page, profileId: string, includeText = false): Promise<ChromiumSnapshot> {
+async function capture(page: Page, profileId: string, mobile: boolean, includeText = false): Promise<ChromiumSnapshot> {
   let buf: Buffer;
   try {
     buf = await page.screenshot({ type: "jpeg", quality: 72, timeout: 10000 });
@@ -165,7 +176,8 @@ async function capture(page: Page, profileId: string, includeText = false): Prom
     screenshot: `data:image/jpeg;base64,${buf.toString("base64")}`,
     ...(includeText ? { text } : {}),
     profileId,
-    viewport: VIEWPORT,
+    mobile,
+    viewport: mobile ? VIEWPORT_MOBILE : VIEWPORT_DESKTOP,
   };
 }
 
@@ -183,24 +195,28 @@ export async function runChromiumAction(params: {
     | "forward"
     | "reload"
     | "key";
-  profileId?: string | undefined;
-  url?: string | undefined;
-  query?: string | undefined;
-  x?: number | undefined;
-  y?: number | undefined;
-  text?: string | undefined;
-  selector?: string | undefined;
-  submit?: boolean | undefined;
-  dy?: number | undefined;
-  key?: string | undefined;
+  profileId?: string;
+  mobile?: boolean;
+  url?: string;
+  query?: string;
+  x?: number;
+  y?: number;
+  text?: string;
+  selector?: string;
+  submit?: boolean;
+  dy?: number;
+  key?: string;
 }): Promise<ChromiumSnapshot> {
-  const profileId = (params.profileId || "default").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || "default";
-  const prev = store.busy.get(profileId) ?? Promise.resolve();
+  const profileId = (params.profileId || "au").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || "au";
+  const mobile = Boolean(params.mobile);
+  const vp = mobile ? VIEWPORT_MOBILE : VIEWPORT_DESKTOP;
+  const busyKey = `${profileId}:${mobile ? "m" : "d"}`;
+  const prev = store.busy.get(busyKey) ?? Promise.resolve();
 
   const task = prev
     .catch(() => {})
     .then(async (): Promise<ChromiumSnapshot> => {
-      const { page } = await getSession(profileId);
+      const { page } = await getSession(profileId, mobile);
 
       switch (params.action) {
         case "start":
@@ -210,31 +226,42 @@ export async function runChromiumAction(params: {
             await page.goto(target, { waitUntil: "domcontentloaded", timeout: 20000 }).catch(() => {});
             await page.waitForTimeout(500);
           }
-          return capture(page, profileId, false);
+          return capture(page, profileId, mobile, false);
         }
         case "screenshot": {
           if (page.url() === "about:blank") {
             await page.goto(DEFAULT_HOME, { waitUntil: "domcontentloaded", timeout: 20000 }).catch(() => {});
           }
-          return capture(page, profileId, false);
+          return capture(page, profileId, mobile, false);
         }
         case "goto": {
           const target = isSafeHttpUrl(params.url || DEFAULT_HOME);
           await page.goto(target, { waitUntil: "domcontentloaded", timeout: 22000 });
           await page.waitForTimeout(600);
-          return capture(page, profileId, true);
+          const t = await page.title().catch(() => "");
+          if (/^(access denied|403 forbidden|just a moment|attention required|request blocked)/i.test(t.trim())) {
+            const host = new URL(target).hostname.replace(/^www\./, "");
+            const pathTerms = new URL(target).pathname.replace(/[/_-]+/g, " ").trim();
+            const q = `site:${host} ${pathTerms || "visa"}`.trim();
+            await page.goto(`https://www.google.com/search?q=${encodeURIComponent(q)}`, {
+              waitUntil: "domcontentloaded",
+              timeout: 22000,
+            });
+            await page.waitForTimeout(800);
+          }
+          return capture(page, profileId, mobile, true);
         }
         case "search": {
           const q = (params.query || "").trim();
           const url = `https://www.google.com/search?q=${encodeURIComponent(q)}`;
           await page.goto(url, { waitUntil: "domcontentloaded", timeout: 22000 });
           await page.waitForTimeout(1000);
-          return capture(page, profileId, true);
+          return capture(page, profileId, mobile, true);
         }
         case "click": {
           if (typeof params.x === "number" && typeof params.y === "number") {
-            const px = Math.max(0, Math.min(VIEWPORT.width - 1, Math.round(params.x * VIEWPORT.width)));
-            const py = Math.max(0, Math.min(VIEWPORT.height - 1, Math.round(params.y * VIEWPORT.height)));
+            const px = Math.max(0, Math.min(vp.width - 1, Math.round(params.x * vp.width)));
+            const py = Math.max(0, Math.min(vp.height - 1, Math.round(params.y * vp.height)));
             await page.mouse.click(px, py);
             await page.waitForTimeout(650);
           } else if (params.text) {
@@ -246,7 +273,7 @@ export async function runChromiumAction(params: {
             await page.locator(params.selector).first().click({ timeout: 6000 });
             await page.waitForTimeout(650);
           }
-          return capture(page, profileId, true);
+          return capture(page, profileId, mobile, true);
         }
         case "type": {
           const val = String(params.text ?? "");
@@ -273,47 +300,47 @@ export async function runChromiumAction(params: {
           } else {
             await page.waitForTimeout(250);
           }
-          return capture(page, profileId, true);
+          return capture(page, profileId, mobile, true);
         }
         case "scroll": {
           const dy = typeof params.dy === "number" ? params.dy : 500;
           await page.mouse.wheel(0, dy);
           await page.waitForTimeout(300);
-          return capture(page, profileId, false);
+          return capture(page, profileId, mobile, false);
         }
         case "back": {
           await page.goBack({ waitUntil: "domcontentloaded", timeout: 10000 }).catch(() => {});
           await page.waitForTimeout(350);
-          return capture(page, profileId, false);
+          return capture(page, profileId, mobile, false);
         }
         case "forward": {
           await page.goForward({ waitUntil: "domcontentloaded", timeout: 10000 }).catch(() => {});
           await page.waitForTimeout(350);
-          return capture(page, profileId, false);
+          return capture(page, profileId, mobile, false);
         }
         case "reload": {
           await page.reload({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => {});
           await page.waitForTimeout(450);
-          return capture(page, profileId, false);
+          return capture(page, profileId, mobile, false);
         }
         case "key": {
           if (params.key) {
             await page.keyboard.press(params.key);
             await page.waitForTimeout(350);
           }
-          return capture(page, profileId, false);
+          return capture(page, profileId, mobile, false);
         }
         default:
-          return capture(page, profileId, false);
+          return capture(page, profileId, mobile, false);
       }
     });
 
-  store.busy.set(profileId, task);
+  store.busy.set(busyKey, task);
   try {
     return await task;
   } finally {
-    if (store.busy.get(profileId) === task) {
-      store.busy.delete(profileId);
+    if (store.busy.get(busyKey) === task) {
+      store.busy.delete(busyKey);
     }
   }
 }

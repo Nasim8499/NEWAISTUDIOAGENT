@@ -3,17 +3,21 @@ import { useEffect, useRef, useState } from "react";
 import { useStore, useRuntime, PRIMARY_BOT_ID } from "./lib/store";
 import { checkServer, runBot } from "./lib/agent";
 import { runFlow } from "./lib/flows";
+import { initGoogleAuth } from "./lib/google-auth";
 import Sidebar, { type Section, type ProfileTab } from "./components/Sidebar";
 import ChatView from "./components/ChatView";
+import VisaHubView from "./components/VisaHubView";
 import ComputerPanel from "./components/ComputerPanel";
 import BotEditor from "./components/BotEditor";
 import ProfileView from "./components/ProfileView";
 import { OfflineIndicator } from "./components/PWAInstall";
+import { Compass } from "lucide-react";
 import { cn } from "./utils/cn";
 
 const useWidth = () => {
-  const [w, setW] = useState(window.innerWidth);
+  const [w, setW] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1024));
   useEffect(() => {
+    setW(window.innerWidth);
     const r = () => setW(window.innerWidth);
     window.addEventListener("resize", r);
     return () => window.removeEventListener("resize", r);
@@ -38,12 +42,28 @@ export default function App() {
   const [section, setSection] = useState<Section>("agents");
   const [profileTab, setProfileTab] = useState<ProfileTab>("overview");
   const [activeId, setActiveId] = useState<string | null>(() => useStore.getState().bots[0]?.id ?? PRIMARY_BOT_ID);
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("ns-collapsed") === "1");
+  const [collapsed, setCollapsed] = useState(() =>
+    typeof window !== "undefined" ? localStorage.getItem("ns-collapsed") === "1" : false,
+  );
   const [editor, setEditor] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
+  const [splashStage, setSplashStage] = useState<"show" | "exit" | "gone">("show");
   const autoTurn = useRef<string | null>(null);
 
   useEffect(() => {
-    localStorage.setItem("ns-collapsed", collapsed ? "1" : "0");
+    const t1 = setTimeout(() => setSplashStage("exit"), 780);
+    const t2 = setTimeout(() => setSplashStage("gone"), 1220);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, []);
+
+  useEffect(() => {
+    const unsub = initGoogleAuth();
+    return () => { unsub?.(); };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem("ns-collapsed", collapsed ? "1" : "0");
+    }
   }, [collapsed]);
 
   useEffect(() => {
@@ -59,17 +79,10 @@ export default function App() {
     document.documentElement.classList.toggle("dark", theme === "dark");
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "dark" ? "#060608" : "#eef1f8");
+      ?.setAttribute("content", theme === "dark" ? "#060608" : "#f4f6f9");
   }, [theme]);
 
-  // Auto-open the on-demand zoom-in browser preview when the agent browses a portal
-  useEffect(() => {
-    const turn = activeId ? live[activeId] : null;
-    if (browser && turn && browser.botId === activeId && autoTurn.current !== turn) {
-      autoTurn.current = turn;
-      setRT({ computerFull: true, rightTab: "computer" });
-    }
-  }, [browser?.url, browser?.botId, activeId, live, setRT]);
+  // Browser renders as an inline preview card inside chat; user taps to zoom full screen
 
   // Health check for server AI + localhost Playwright
   useEffect(() => {
@@ -210,11 +223,14 @@ export default function App() {
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
     >
-      {/* Ambient liquid Gemini aura blobs (theme preserved) */}
-      <div className="blob top-[-12%] left-[-6%] h-[48vh] w-[48vh] bg-[#7aa8ff]" />
-      <div className="blob right-[-8%] bottom-[-14%] h-[52vh] w-[52vh] bg-[#ff9ec7]" style={{ animationDelay: "-6s" }} />
-      <div className="blob top-[28%] left-[42%] h-[38vh] w-[38vh] bg-[#8ef0cf]" style={{ animationDelay: "-12s" }} />
-      <div className="blob top-[55%] left-[8%] h-[32vh] w-[32vh] bg-[#b2a4ff]" style={{ animationDelay: "-16s" }} />
+      {/* Airy white-first frosted ambient aura layers */}
+      <div className="aurora-wave" />
+      <div className="ambient-sheen" />
+      <div className="blob top-[-14%] left-[-8%] h-[50vh] w-[50vh] bg-[#dbeafe]" />
+      <div className="blob right-[-10%] bottom-[-14%] h-[52vh] w-[52vh] bg-[#f3e8ff]" style={{ animationDelay: "-4s" }} />
+      <div className="blob top-[26%] left-[42%] h-[40vh] w-[40vh] bg-[#e0f2fe]" style={{ animationDelay: "-8s" }} />
+      <div className="blob top-[54%] left-[6%] h-[34vh] w-[34vh] bg-[#ede9fe]" style={{ animationDelay: "-12s" }} />
+      <div className="blob right-[18%] top-[10%] h-[32vh] w-[32vh] bg-[#ecfdf5]" style={{ animationDelay: "-6s" }} />
 
       {wide && sidebar()}
 
@@ -245,12 +261,22 @@ export default function App() {
         </div>
       )}
 
-      <main key={section} className="lg-card fade-in relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden md:rounded-[26px]">
+      <main
+        key={section}
+        className="fade-in relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent"
+      >
         {section === "profile" ? (
           <ProfileView
             initialTab={profileTab}
             onBackToChat={() => setSection("agents")}
             onSelectBot={selectBot}
+          />
+        ) : section === "visa" ? (
+          <VisaHubView
+            onJumpToChat={(bId, prompt) => {
+              selectBot(bId);
+              if (prompt) setTimeout(() => runBot(bId, prompt), 120);
+            }}
           />
         ) : activeId ? (
           <ChatView
@@ -284,8 +310,31 @@ export default function App() {
       <OfflineIndicator />
 
       {toast && (
-        <div className="toast-in lg-pill fixed top-[calc(env(safe-area-inset-top)+14px)] left-1/2 z-[80] rounded-full px-4 py-2.5 text-[14px] font-semibold">
+        <div className="toast-in lg-pill fixed top-[calc(env(safe-area-inset-top)+14px)] left-1/2 z-[80] rounded-full px-4 py-2 text-[13px] font-semibold">
           {toast}
+        </div>
+      )}
+
+      {/* Brief ultra-premium first-open Liquid Glass splash animation */}
+      {splashStage !== "gone" && (
+        <div
+          className={cn(
+            "app-bg fixed inset-0 z-[120] flex flex-col items-center justify-center gap-3",
+            splashStage === "exit" && "splash-exit",
+          )}
+        >
+          <div className="aurora-wave" />
+          <div className="splash-logo relative flex h-[74px] w-[74px] items-center justify-center rounded-[24px] bg-gradient-to-br from-[#0a84ff] via-[#5e5ce6] to-[#bf5af2] text-white shadow-[0_18px_48px_rgba(94,92,230,.45)] ring-1 ring-white/50">
+            <Compass size={38} strokeWidth={2.2} />
+          </div>
+          <div className="relative text-center">
+            <div className="font-display text-[22px] font-extrabold tracking-tight text-label">
+              VisaHOBe
+            </div>
+            <div className="mt-0.5 text-[11.5px] font-medium tracking-wide text-label2">
+              VisaHOBe PTE. LTD.
+            </div>
+          </div>
         </div>
       )}
     </div>

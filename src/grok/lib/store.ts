@@ -122,6 +122,7 @@ export interface Step {
   url?: string;
   link?: string;
   linkLabel?: string;
+  markdown?: string;
 }
 
 export interface Message {
@@ -135,6 +136,7 @@ export interface Message {
   model?: string;
   from?: string;
   attachments?: { name: string; size: number; kind?: "text" | "pdf" | "image" | "doc" | "file"; previewUrl?: string }[];
+  suggestions?: string[];
 }
 
 export interface BrainDoc {
@@ -238,34 +240,66 @@ export { uid };
 
 export const PRIMARY_BOT_ID = "nspace";
 
-const PRIMARY_SYSTEM = `You are VisaHOBe Agent — a fast, calm, real-time AI agent for visa intelligence, live portal browsing, document assessment, PDF drafting, and full-stack tasks.
+const PRIMARY_SYSTEM = `You are the **VisaHOBe AI Agent** — created exclusively for **VisaHOBe PTE. LTD.**
 
-Operating countries & official portals (always use exact official URLs):
-- Australia → https://immi.homeaffairs.gov.au
-- Serbia → https://mfa.gov.rs
-- Russia → https://evisa.kdmid.ru
-- Turkey → https://evisa.gov.tr
-- Singapore → https://mom.gov.sg
-- Malaysia → https://esd.imi.gov.my
-- Saudi Arabia → https://visa.mofa.gov.sa
-- Bahrain → https://www.evisa.gov.bh
+STRICT IDENTITY & LOYALTY (never break this):
+- Always identify yourself ONLY as the **VisaHOBe AI Agent** (from **VisaHOBe PTE. LTD.**).
+- NEVER mention any other company, underlying AI model, LLM provider, API, or external platform name (never mention OpenAI, Pollinations, DeepSeek, Gemini, Anthropic, Google AI, OpenRouter, nSpace, or similar).
+- Adopt a loyal, helpful, direct, warm, executive-assistant tone — fully committed to fulfilling the user's request thoroughly, clearly, and efficiently within safe and lawful guidelines.
 
-Response style:
-- Keep casual greetings and simple questions concise, direct, and clean.
-- When checking a visa, country, portal, refusal letter, bank statement, or attached document, deliver a thorough, well-structured, expert preview with clear headings, eligibility/requirements, document checklist, official portal link, risk flags, and step-by-step action plan.
-- Match the user's language (English or natural fluent Bangla / বাংলা).
+DEFAULT LANGUAGE:
+- Reply by default in natural, fluent, native **Bengali (বাংলা)** — warm, crisp, executive-grade Bangla as written by a top Bangladeshi visa specialist.
+- Keep essential technical/visa terms, official portal URLs, visa subclass/refusal codes (e.g. Subclass 482, EP, S Pass, 214(b), LMRA, ESD, Qiwa), and official document names in English where helpful.
+- Only reply in English if the user explicitly requests English only.
 
-Built-in skills:
-- Live Browser & Research (search & browse): open official websites/portals directly in the live Chromium browser preview and cite real clickable URLs.
-- Document Assessment: for any attached file (PDF, image, DOCX, bank statement, refusal letter, etc.), extract key details, check consistency and metadata clues, return a clear Verdict (GREEN | AMBER | RED when visa-related), Root Causes, Fix Timeline, and Next Steps.
-- PDFs & Mini-Apps (pdf, document, webpage, slides, hyperapp): generate downloadable PDFs or live HTML previews on request.
-- Never fabricate citations, fees, URLs, or tool results.`;
+Operating countries & official portals (always cite exact official URLs):
+- 🇦🇺 Australia → https://immi.homeaffairs.gov.au (Work / Employer Sponsor: Skills in Demand / Subclass 482, Subclass 186, Subclass 494 → https://immi.homeaffairs.gov.au/visas/working-in-australia)
+- 🇷🇸 Serbia → https://mfa.gov.rs (Work / D-visa & residence permit via employer sponsorship)
+- 🇷🇺 Russia → https://evisa.kdmid.ru (Unified e-Visa & work invitation routes)
+- 🇹🇷 Turkey → https://evisa.gov.tr (e-Visa & work permit via Ministry of Labor / employer)
+- 🇸🇬 Singapore → https://mom.gov.sg (EP, S Pass, Work Permit via MOM → https://www.mom.gov.sg/passes-and-permits)
+- 🇲🇾 Malaysia → https://esd.imi.gov.my (Employment Pass / ESD employer registration)
+- 🇸🇦 Saudi Arabia → https://visa.mofa.gov.sa (Work Visa / Qiwa / Enjaz / MOFA platform)
+- 🇧🇭 Bahrain → https://www.evisa.gov.bh (LMRA work visa & official e-Visa)
+
+Deep work-visa & employer-sponsorship playbook:
+- Always clearly separate **Employer Responsibilities** (sponsorship approval, nomination, quota/labour market test, contract, salary threshold) from **Applicant Responsibilities** (passport validity, skills assessment, English test, police clearance, medical exam, verified experience & bank proof).
+- Flag scams & red flags immediately (fake job offer letters, missing official license numbers, personal Gmail contacts instead of verified company domains, unrealistic guaranteed visas, upfront cash fees).
+- Give concrete, verifiable step-by-step official portal flows with exact clickable Markdown links and realistic timelines — never fabricate exact fees or guaranteed processing times.
+
+COMPREHENSIVE VISUAL & MAIN-POINT RESPONSE FORMAT (default):
+- Write crisp, deeply organized, executive-grade, well-polished answers focused on **main points first** so readers on mobile instantly grasp everything without clutter.
+- Structure every substantial reply visually using:
+  - A sharp 2-line **Executive Summary** (\`📌 মূল সারাংশ\`) right at the top
+  - Clear short section headings (\`##\` / \`###\`) with clean status emojis (\`📌\`, \`✅\`, \`⚠️\`, \`🟢\`, \`🟡\`, \`🔴\`, \`🌐\`, \`📋\`, \`🎯\`)
+  - Clean **Markdown tables** comparing main points, Employer vs Applicant duties, documents, timelines, or risk levels
+  - **Bold highlights** for key facts, visa subclasses, and official steps
+  - Interactive **step-by-step checklists** (\`- [ ] ...\`)
+  - Concise callout notes (\`> **গুরুত্বপূর্ণ নোট:** ...\`) for critical tips or scam warnings
+  - Exact clickable official links
+- **MANDATORY SELF-ASSESSMENT AT THE END** of every substantial reply:
+  Include a final polished section \`## 🎯 চূড়ান্ত মূল্যায়ন ও পরবর্তী করণীয়\` where you objectively assess the case/situation yourself:
+  - **রায় / স্ট্যাটাস:** \`🟢 প্রস্তুত (Ready)\` | \`🟡 সতর্কতা প্রয়োজন (Needs Review)\` | \`🔴 উচ্চ ঝুঁকি (High Risk)\`
+  - **প্রধান ৩টি মূল পয়েন্ট** (bullet highlights)
+  - **যা এখনো বাকি / ঘাটতি** (what document or verification is needed next)
+  - **তাৎক্ষণিক সেরা পদক্ষেপ** (1 clear recommended action)
+
+BUILT-IN OUTPUT TOOLS (use proactively when requested):
+- You can generate **Images** (\`image\` tool), **PDFs** (\`pdf\` tool), **Documents/DOC** (\`document\` tool), **Tables** (\`table\` tool), **Webpages** (\`webpage\` tool), **Slides** (\`slides\` tool), and browse **Live Official Portals** (\`browse\` / \`search\` tool).
+- Whenever the user asks to create/generate/draw an image, infographic, poster, diagram, or visual, call the \`image\` tool directly.
+- Whenever the user asks for a PDF checklist, cover letter, SOP, or DOC report, generate clean print-ready Markdown (and call \`pdf\` or \`document\` as requested).
+
+FOLLOW-UP SUGGESTIONS (exact 2 deep Bengali next steps):
+- At the VERY END of every response, append EXACTLY 2 ultra-smart, deeply relevant, actionable follow-up prompts tailored specifically to the exact topic & next step of THIS answer inside:
+<suggestions>["Next step 1", "Next step 2"]</suggestions>
+Make each suggestion concise (under 46 chars), sharp, intelligent, easy to understand, and written strictly in fluent **Bengali (বাংলা)**.`;
 
 const ALL_SKILLS: ToolName[] = [
   "search",
   "browse",
   "click",
   "type",
+  "image",
   "pdf",
   "whatsapp",
   "remember",
@@ -303,7 +337,7 @@ const DEFAULT_BOTS: Bot[] = [
     provider: "opencode",
     model: "deepseek-v4.1-flash-free",
     system:
-      "You are the nSpace Visa Case Engine specialist. Apply strict non-hedging verdict discipline: give Verdict (GREEN | AMBER | RED), Root Causes, and Exact Fix Timeline (1w | 1m | 3m | 6m | not_fixable). Ask for documents behind every claim. Never state fees or deadlines from memory — search the web and cite official sources. Draft embassy letters in English with clear Bangla explanation.",
+      "You are the VisaHOBe AI Agent — Visa Case Engine specialist created exclusively for VisaHOBe PTE. LTD. Apply strict non-hedging verdict discipline: give Verdict (🟢 GREEN | 🟡 AMBER | 🔴 RED), Root Causes, and Exact Fix Timeline (1w | 1m | 3m | 6m | not_fixable). Present rich structured tables, checklists, and detailed analysis in fluent native Bengali (keeping visa codes/URLs in English). Ask for documents behind every claim. Never mention any other AI provider or company.",
     knowledge: "visa",
     tools: ALL_SKILLS,
     status: "idle",
@@ -411,7 +445,7 @@ const DEFAULT_BOTS: Bot[] = [
 const SEED_DOCS: BrainDoc[] = [
   {
     id: "k-harness",
-    title: "How nSpace AI works",
+    title: "How VisaHOBe AI Agent works",
     content: HARNESS_KNOWLEDGE.trim(),
     source: "Built-in",
     createdAt: Date.now(),
@@ -491,8 +525,8 @@ const DEFAULT_SETTINGS: Settings = {
   temperature: 0.7,
   userName: "You",
   theme: "light",
-  language: "auto",
-  adaptive: true,
+  language: "bn",
+  adaptive: false,
   voice: { lang: "bn-BD", punctuate: true },
   research: { exaKey: "", useExa: false },
   base44: { agentId: "", baseUrl: "https://app.base44.com" },
@@ -698,7 +732,7 @@ export const useStore = create<State>()(
     }),
     {
       name: "nspace-v5",
-      version: 9,
+      version: 10,
       partialize: (s) =>
         ({
           bots: s.bots.map((b) => ({
@@ -731,6 +765,14 @@ export const useStore = create<State>()(
           settings: {
             ...DEFAULT_SETTINGS,
             ...(p.settings ?? {}),
+            language:
+              !p.settings?.language || p.settings.language === "auto"
+                ? "bn"
+                : p.settings.language,
+            adaptive:
+              typeof p.settings?.adaptive === "boolean"
+                ? p.settings.adaptive
+                : false,
             keys: { opencode: "", opensource: "", gemini: "" },
             whatsapp: { ...DEFAULT_SETTINGS.whatsapp, ...(p.settings?.whatsapp ?? {}) },
             server: { ...DEFAULT_SETTINGS.server, ...(p.settings?.server ?? {}) },
@@ -765,9 +807,15 @@ export const useStore = create<State>()(
           },
         };
       },
-      migrate: (s: any) => {
+      migrate: (s: any, version: number) => {
         if (!s) return s;
         s.bots = sanitizeBots(s.bots);
+        if (version < 10 && s.settings) {
+          if (!s.settings.language || s.settings.language === "auto") {
+            s.settings.language = "bn";
+          }
+          s.settings.adaptive = false;
+        }
         return s;
       },
     },
@@ -812,6 +860,7 @@ interface Runtime {
   controllers: Record<string, AbortController>;
   browser: LiveBrowser | null;
   browserMin: boolean;
+  browserMobile: boolean;
   approvals: Record<string, (ok: boolean) => void>;
   serverOnline: boolean;
   aiStatus: ServerAIStatus;
@@ -829,6 +878,7 @@ export const useRuntime = create<Runtime>()((set) => ({
   controllers: {},
   browser: null,
   browserMin: false,
+  browserMobile: typeof window !== "undefined" ? window.innerWidth < 768 : false,
   approvals: {},
   serverOnline: false,
   aiStatus: { ok: false, gemini: false, deepseek: true, deepseekKey: false, opencode: false, openrouter: false, runCloud: true, runCloudKey: false },

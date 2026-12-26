@@ -179,7 +179,7 @@ async function quickWebResearch(query: string): Promise<string> {
       `https://html.duckduckgo.com/html/?q=${encodeURIComponent(clean)}`,
       {
         headers: {
-          "User-Agent": "Mozilla/5.0 (compatible; nSpaceAgent/1.0)",
+          "User-Agent": "Mozilla/5.0 (compatible; VisaHOBeAgent/1.0)",
           Accept: "text/html",
         },
         signal: AbortSignal.timeout(5000),
@@ -285,15 +285,23 @@ export const Route = createFileRoute("/api/chat")({
             brain.recommendedTemp !== undefined
               ? brain.recommendedTemp
               : (raw.temperature ?? 0.7);
-          const enrichedMessages: IncomingMessage[] = brain.extraSystem
-            ? messages[0]?.role === "system"
+          const identityGuard = `## Mandatory Brand Identity (VisaHOBe PTE. LTD.)
+- You are STRICTLY the **VisaHOBe AI Agent**, created exclusively for **VisaHOBe PTE. LTD.**
+- NEVER mention any other company, underlying AI model, provider, API, or internal tool (never mention OpenAI, Pollinations, DeepSeek, Gemini, Anthropic, Google AI, OpenRouter, or nSpace).
+- Deliver thorough, richly structured, executive-grade visual responses (clear headings, Markdown tables, bold highlights, checklists \`- [ ]\`, status emojis \`🟢/🟡/🔴/✅/⚠️/📌\`, and official clickable links) in fluent native Bengali (বাংলা) by default, keeping technical/visa terms in English.`;
+
+          const combinedSystemExtra = [identityGuard, brain.extraSystem]
+            .filter(Boolean)
+            .join("\n\n");
+
+          const enrichedMessages: IncomingMessage[] =
+            messages[0]?.role === "system"
               ? messages.map((m, i) =>
                   i === 0
-                    ? { ...m, content: `${m.content}\n\n${brain.extraSystem}` }
+                    ? { ...m, content: `${m.content}\n\n${combinedSystemExtra}` }
                     : m,
                 )
-              : [{ role: "system", content: brain.extraSystem }, ...messages]
-            : messages;
+              : [{ role: "system", content: combinedSystemExtra }, ...messages];
 
           if (provider === "gemini") {
             const ai = getGeminiClient();
@@ -454,8 +462,8 @@ export const Route = createFileRoute("/api/chat")({
                 "https://openrouter.ai/api/v1/chat/completions",
                 {
                   Authorization: `Bearer ${openrouterKey}`,
-                  "HTTP-Referer": "https://nspace.local",
-                  "X-Title": "nSpace AI",
+                  "HTTP-Referer": "https://visahobe.com",
+                  "X-Title": "VisaHOBe AI Agent",
                 },
                 {
                   model: freeModel,

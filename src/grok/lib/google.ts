@@ -135,8 +135,17 @@ export async function gmailRead(token: string, id: string) {
     if (part.mimeType === "text/plain" && part.body?.data) return acc + b64urlDecode(part.body.data);
     return (part.parts ?? []).reduce((a: string, p: any) => walk(p, a), acc);
   };
+  const hdr = (name: string) => (m?.payload?.headers ?? []).find((x: any) => x.name.toLowerCase() === name.toLowerCase())?.value ?? "";
   const text = walk(m?.payload, "") || m?.snippet || "";
-  return { subject: (m?.payload?.headers ?? []).find((x: any) => x.name === "Subject")?.value ?? "", text };
+  return {
+    id: m?.id ?? id,
+    threadId: m?.threadId ?? "",
+    from: hdr("From"),
+    date: hdr("Date"),
+    messageId: hdr("Message-ID"),
+    subject: hdr("Subject"),
+    text,
+  };
 }
 
 export async function gmailSend(token: string, to: string, subject: string, body: string) {
@@ -155,6 +164,27 @@ export async function gmailSend(token: string, to: string, subject: string, body
   return { id: j?.id, threadId: j?.threadId };
 }
 
+export async function gmailReply(
+  token: string,
+  opts: { to: string; subject: string; body: string; threadId?: string; inReplyTo?: string },
+) {
+  const subj = /^re:/i.test(opts.subject) ? opts.subject : `Re: ${opts.subject}`;
+  const headers = [
+    `To: ${opts.to}`,
+    `Subject: ${subj}`,
+    ...(opts.inReplyTo ? [`In-Reply-To: ${opts.inReplyTo}`, `References: ${opts.inReplyTo}`] : []),
+    "MIME-Version: 1.0",
+    'Content-Type: text/plain; charset="UTF-8"',
+    "",
+    opts.body,
+  ];
+  const j = await api<any>("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", token, {
+    method: "POST",
+    body: JSON.stringify({ raw: b64url(headers.join("\r\n")), ...(opts.threadId ? { threadId: opts.threadId } : {}) }),
+  });
+  return { id: j?.id, threadId: j?.threadId };
+}
+
 /* ------------------------------------------------------------------ Drive */
 
 const DRIVE_FIELDS = "files(id,name,mimeType,modifiedTime,webViewLink,size)";
@@ -166,7 +196,7 @@ export async function driveList(token: string, query = "", max = 12) {
 }
 
 export async function driveUploadText(token: string, name: string, content: string, mimeType = "text/markdown") {
-  const boundary = `nspace${Date.now()}`;
+  const boundary = `visahobe${Date.now()}`;
   const body = [
     `--${boundary}`,
     "Content-Type: application/json; charset=UTF-8",
@@ -227,7 +257,7 @@ export async function googleAction(token: string, a: any): Promise<string> {
       return `Subject: ${m.subject}\n\n${m.text.slice(0, 6000)}`;
     }
     case "gmail_send": {
-      const r = await gmailSend(token, String(a.to), String(a.subject || "nSpace"), String(a.body ?? ""));
+      const r = await gmailSend(token, String(a.to), String(a.subject || "VisaHOBe"), String(a.body ?? ""));
       return `Email sent to ${a.to} (id ${r.id}).`;
     }
     case "drive_list":
@@ -236,11 +266,11 @@ export async function googleAction(token: string, a: any): Promise<string> {
       return files.map((f, i) => `${i + 1}. ${f.name} · ${f.mimeType} · ${f.modifiedTime}\n   ${f.webViewLink}`).join("\n") || "No files found";
     }
     case "drive_upload": {
-      const f = await driveUploadText(token, String(a.name || "nSpace note.md"), String(a.content ?? ""));
+      const f = await driveUploadText(token, String(a.name || "VisaHOBe-note.md"), String(a.content ?? ""));
       return `Uploaded "${f.name}" to Drive · ${f.webViewLink}`;
     }
     case "doc_create": {
-      const d = await docsCreate(token, String(a.title || "nSpace document"), String(a.content ?? ""));
+      const d = await docsCreate(token, String(a.title || "VisaHOBe Document"), String(a.content ?? ""));
       return `Google Doc created · ${d.url}`;
     }
     case "doc_append": {

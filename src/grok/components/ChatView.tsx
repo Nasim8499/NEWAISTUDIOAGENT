@@ -21,12 +21,20 @@ import {
   FileSpreadsheet,
   Upload,
   Globe,
+  CornerDownRight,
+  Pencil,
+  Sparkles,
+  Layers,
+  Wand2,
 } from "lucide-react";
 import { useStore, useRuntime, PROVIDERS, type Provider } from "../lib/store";
 import { runBot, stopBot } from "../lib/agent";
 import BotAvatar, { StatusDot } from "./BotAvatar";
 import MessageItem from "./MessageItem";
 import { CountryCardsGrid } from "./ComputerPanel";
+import ImageStudioSheet from "./ImageStudioSheet";
+import ArtifactsSheet, { type ActiveArtifact } from "./ArtifactsSheet";
+import PdfPreviewSheet, { type PdfPreviewPayload } from "./PdfPreviewSheet";
 import { Sheet, MenuButton } from "./ui";
 import { createDictation, voiceSupported, pickLang, parseVoiceCommand } from "../lib/voice";
 import { cn } from "../utils/cn";
@@ -86,6 +94,12 @@ export default function ChatView({
   const [device, setDevice] = useState<"phone" | "tablet" | "desktop">("desktop");
   const [modelOpen, setModelOpen] = useState(false);
   const [countriesOpen, setCountriesOpen] = useState(false);
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const [sugOpen, setSugOpen] = useState(false);
+  const [editImgIdx, setEditImgIdx] = useState<number | null>(null);
+  const [artifactsOpen, setArtifactsOpen] = useState(false);
+  const [activeArtifact, setActiveArtifact] = useState<ActiveArtifact | null>(null);
+  const [pdfPreview, setPdfPreview] = useState<PdfPreviewPayload | null>(null);
   const [pKey, setPKey] = useState(0);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -94,19 +108,48 @@ export default function ChatView({
   const dragDepth = useRef(0);
   const dictation = useRef<any>(null);
   const stick = useRef(true);
+  const scrollRaf = useRef<number | null>(null);
+
+  const scrollToBottom = (smooth = false) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (smooth) {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
+  };
 
   useEffect(() => {
     (window as any).__activeBot = botId;
     updateBot(botId, { unread: 0 });
     stick.current = true;
+    setShowScrollBtn(false);
+    setSugOpen(false);
     return () => {
       if ((window as any).__activeBot === botId) (window as any).__activeBot = null;
     };
   }, [botId]);
 
   useEffect(() => {
-    const el = scrollRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (!stick.current) return;
+    if (scrollRaf.current) window.cancelAnimationFrame(scrollRaf.current);
+    scrollRaf.current = window.requestAnimationFrame(() => {
+      scrollRaf.current = null;
+      const el = scrollRef.current;
+      if (!el || !stick.current) return;
+      const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+      if (dist > 4) {
+        // Gentle lerp while streaming so scrolling stays buttery without jarring jumps
+        el.scrollTop += dist > 260 ? dist * 0.55 : dist;
+      }
+    });
+    return () => {
+      if (scrollRaf.current) {
+        window.cancelAnimationFrame(scrollRaf.current);
+        scrollRaf.current = null;
+      }
+    };
   }, [thread, botId]);
 
   useEffect(() => {
@@ -129,15 +172,71 @@ export default function ChatView({
     ? liveStep.label
     : liveMsg?.content
       ? lang === "bn"
-        ? "উত্তর লিখছে…"
-        : "Writing response…"
+        ? "লিখছে…"
+        : "Writing…"
       : lang === "bn"
-        ? "ভাবছে…"
-        : "Thinking…";
+        ? "প্রস্তুত করছে…"
+        : "Preparing…";
+
+  const latestAssistant = [...thread].reverse().find((m) => m.role === "assistant");
+  const starterSuggestions =
+    lang === "bn"
+      ? [
+          "৮টি দেশের ওয়ার্ক ভিসার তুলনা দেখাও",
+          "আমার ডকুমেন্ট ও স্পন্সর ঝুঁকি যাচাই করো",
+          "Australia 482 ভিসার PDF চেকলিস্ট বানাও",
+        ]
+      : [
+          "Compare work visas for all 8 countries",
+          "Assess my documents & sponsor risks",
+          "Generate Australia 482 PDF checklist",
+        ];
+  const followUpSuggestions = busy
+    ? []
+    : latestAssistant?.suggestions?.length
+      ? latestAssistant.suggestions.slice(0, 3)
+      : starterSuggestions;
+
+  const openAsArtifact = (a: { title: string; content: string; kind: "markdown" | "image" }) => {
+    const item: ActiveArtifact = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: a.title,
+      content: a.content,
+      kind: a.kind,
+      createdAt: Date.now(),
+    };
+    useStore.getState().setSettings((st) => ({
+      ...st,
+      artifacts: [item, ...(st.artifacts ?? [])].slice(0, 40),
+    }));
+    setActiveArtifact(item);
+    setArtifactsOpen(true);
+  };
+
+  const editSuggestion = (promptText: string) => {
+    setInput(promptText.trim());
+    setTimeout(() => {
+      taRef.current?.focus();
+    }, 30);
+  };
+
+  const sendSuggestion = (promptText: string) => {
+    const clean = promptText.trim();
+    if (!clean || busy || extracting) return;
+    setSugOpen(false);
+    setInput(clean);
+    stick.current = true;
+    navigator.vibrate?.(10);
+    setTimeout(() => {
+      setInput("");
+      runBot(botId, clean);
+    }, 90);
+  };
 
   const send = (text = input) => {
     const t = text.trim();
     if ((!t && !files.length) || busy || extracting) return;
+    setSugOpen(false);
     setInput("");
     const f = files;
     setFiles([]);
@@ -309,27 +408,27 @@ export default function ChatView({
         </div>
       )}
 
-      {/* Header */}
+      {/* Compact Icon-Only Header */}
       <header className="lg-bar pt-safe z-10 shrink-0">
-        <div className="flex h-[58px] items-center gap-2 px-3 md:px-5">
+        <div className="flex h-[48px] items-center gap-1.5 px-2.5 md:h-[50px] md:px-4">
           <MenuButton />
           <button
             onClick={onEdit}
-            className="press flex min-w-0 items-center gap-2.5 rounded-xl px-1 py-1 text-left"
+            className="press flex min-w-0 items-center gap-2 rounded-xl px-1 py-0.5 text-left"
           >
             <BotAvatar
               shape={bot.shape}
               color={bot.color}
               status={busy ? "working" : bot.status}
-              size={34}
-              ring={false}
+              size={30}
+              ring
             />
             <div className="min-w-0">
-              <div className="font-display truncate text-[16.5px] font-bold leading-tight">
+              <div className="font-display truncate text-[14.5px] font-bold leading-tight">
                 {bot.name}
               </div>
               {busy && (
-                <div className="flex items-center gap-1.5 text-[11.5px] text-label2">
+                <div className="flex items-center gap-1 text-[10px] text-label2">
                   <StatusDot status="working" />
                   <span className="truncate">{liveLabel}</span>
                 </div>
@@ -342,38 +441,52 @@ export default function ChatView({
               if (confirm(`Clear chat with ${bot.name}?`)) clearThread(botId);
             }}
             title="Clear chat"
-            className="press flex h-9 w-9 items-center justify-center rounded-full text-label2 hover:bg-fill"
+            aria-label="Clear chat"
+            className="press flex h-7 w-7 items-center justify-center rounded-full text-label2 transition-colors hover:bg-fill hover:text-[#ff3b30]"
           >
-            <Trash2 size={17} />
+            <Trash2 size={14} />
           </button>
           <button
             onClick={onEdit}
             title="Agent settings"
-            className="press flex h-9 w-9 items-center justify-center rounded-full text-label2 hover:bg-fill"
+            aria-label="Agent settings"
+            className="press flex h-7 w-7 items-center justify-center rounded-full text-label2 transition-colors hover:bg-fill hover:text-label"
           >
-            <SlidersHorizontal size={17} />
+            <SlidersHorizontal size={14} />
+          </button>
+          <button
+            onClick={() => {
+              setActiveArtifact(null);
+              setArtifactsOpen(true);
+            }}
+            title="Artifacts Studio"
+            aria-label="Artifacts Studio"
+            className="press flex h-7 w-7 items-center justify-center rounded-full text-label2 transition-colors hover:bg-fill hover:text-[#0a84ff]"
+          >
+            <Layers size={14} />
           </button>
           <button
             onClick={() => setCountriesOpen(true)}
             title="Operating Countries"
-            className="press flex h-9 w-9 items-center justify-center rounded-full text-label2 hover:bg-fill hover:text-[#007aff]"
+            aria-label="Operating Countries"
+            className="press flex h-7 w-7 items-center justify-center rounded-full text-label2 transition-colors hover:bg-fill hover:text-[#007aff]"
           >
-            <Globe size={17} />
+            <Globe size={14} />
           </button>
           <button
             onClick={() => setRT({ computerFull: true, rightTab: "computer" })}
             title="Live Browser"
+            aria-label="Live Browser"
             className={cn(
-              "press relative flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold transition-all",
+              "press relative flex h-7 w-7 items-center justify-center rounded-full transition-all",
               computerFull
-                ? "bg-[#007aff] text-white shadow-[0_6px_18px_rgba(0,122,255,.35)]"
-                : "lg-pill text-label",
+                ? "bg-[#007aff] text-white shadow-[0_4px_14px_rgba(0,122,255,.35)]"
+                : "lg-pill text-label hover:text-[#007aff]",
             )}
           >
-            <Monitor size={16} />
-            <span className="hidden sm:inline">Browser</span>
+            <Monitor size={13.5} />
             {busy && (
-              <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--surface)] bg-[#34c759]" />
+              <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full border-[1.5px] border-[var(--surface)] bg-[#34c759]" />
             )}
           </button>
         </div>
@@ -384,22 +497,32 @@ export default function ChatView({
         ref={scrollRef}
         onScroll={(e) => {
           const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+          stick.current = dist < 96;
+          setShowScrollBtn(dist > 180);
         }}
         className="min-h-0 flex-1 overflow-y-auto"
       >
-        <div className="mx-auto w-full max-w-[800px] px-4 pt-6 pb-4 md:px-8">
+        <div className="mx-auto w-full max-w-[740px] px-4 pt-4 pb-6 sm:px-6 md:px-8">
           {thread.length === 0 ? (
             <div className="fade-up flex min-h-[60vh] flex-col items-center justify-center text-center">
               <div className="relative">
-                <BotAvatar shape={bot.shape} color={bot.color} status={bot.status} size={86} />
+                <BotAvatar shape={bot.shape} color={bot.color} status={bot.status} size={80} />
               </div>
-              <h1 className="font-display mt-6 text-[26px] font-extrabold tracking-tight text-label">
+              <h1
+                className="mt-5 font-bold tracking-tight text-label"
+                style={{
+                  fontFamily: "Inter, 'Hind Siliguri', sans-serif",
+                  fontSize: "21px",
+                  lineHeight: "32.6px",
+                  fontWeight: "bold",
+                }}
+              >
                 {bot.name}
               </h1>
             </div>
           ) : (
-            <div className="space-y-6">
+            <div className="space-y-5 sm:space-y-6">
               {thread.map((m) => (
                 <MessageItem
                   key={m.id}
@@ -407,6 +530,8 @@ export default function ChatView({
                   bot={bot}
                   live={liveId === m.id}
                   onPreview={setPreview}
+                  onPdfPreview={setPdfPreview}
+                  onArtifact={openAsArtifact}
                   onOpenKeys={onOpenKeys}
                   onRetry={retry}
                   onToast={showToast}
@@ -419,7 +544,21 @@ export default function ChatView({
 
       {/* Fixed composer */}
       <div className="pb-safe relative z-10 shrink-0 px-3 pt-1 md:px-8">
-        <div className="mx-auto w-full max-w-[800px]">
+        <div className="relative mx-auto w-full max-w-[740px]">
+          {showScrollBtn && (
+            <button
+              type="button"
+              onClick={() => {
+                stick.current = true;
+                setShowScrollBtn(false);
+                scrollToBottom(true);
+              }}
+              title="Jump to latest"
+              className="spring lg-pill absolute right-1 -top-12 z-20 flex h-9 w-9 items-center justify-center rounded-full text-label hover:text-[#0a84ff]"
+            >
+              <ChevronDown size={18} strokeWidth={2.4} />
+            </button>
+          )}
           {(files.length > 0 || extracting) && (
             <div className="mb-2 flex flex-wrap gap-1.5">
               {files.map((f, i) => {
@@ -441,11 +580,21 @@ export default function ChatView({
                       </span>
                     )}
                     <span className="min-w-0">
-                      <span className="block max-w-[160px] truncate font-semibold">{f.name}</span>
-                      <span className="block text-[10.5px] uppercase text-label3">
+                      <span className="block max-w-[140px] truncate font-semibold">{f.name}</span>
+                      <span className="block text-[10px] uppercase text-label3">
                         {f.kind} · {Math.max(1, Math.ceil(f.size / 1024))} KB
                       </span>
                     </span>
+                    {f.kind === "image" && f.previewUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setEditImgIdx(i)}
+                        title="Gemini-style AI Image Editor"
+                        className="press inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#0a84ff] to-[#5e5ce6] px-2 text-[10.5px] font-semibold text-white shadow-[0_2px_8px_rgba(10,132,255,.32)]"
+                      >
+                        <Wand2 size={10} /> এডিট
+                      </button>
+                    )}
                     <button
                       onClick={() => setFiles(files.filter((_, j) => j !== i))}
                       className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-fill2 text-label2 hover:text-label"
@@ -489,9 +638,43 @@ export default function ChatView({
             </div>
           )}
 
+          {sugOpen && followUpSuggestions.length > 0 && !listening && (
+            <div className="sug-strip mb-1.5">
+              {followUpSuggestions.map((sug, idx) => (
+                <div
+                  key={`${latestAssistant?.id}-sug-${idx}`}
+                  className="sug-pill py-1 pr-1 pl-1.5"
+                  style={{ animationDelay: `${idx * 45}ms` }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => sendSuggestion(sug)}
+                    className="press flex min-w-0 items-center gap-1.5 text-left text-[11.5px] font-semibold leading-[1.35] text-label hover:text-[#0a84ff] sm:text-[12px]"
+                  >
+                    <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#0a84ff] to-[#5e5ce6] text-white shadow-[0_2px_6px_rgba(10,132,255,.3)]">
+                      {idx === 0 ? <Sparkles size={9.5} /> : <CornerDownRight size={9.5} />}
+                    </span>
+                    <span className="whitespace-normal break-words">{sug}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSugOpen(false);
+                      editSuggestion(sug);
+                    }}
+                    title="এডিট করে পাঠান"
+                    className="press flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-fill/75 text-label2 transition-colors hover:bg-[#0a84ff]/15 hover:text-[#0a84ff]"
+                  >
+                    <Pencil size={9.5} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div
             className={cn(
-              "lg-card rounded-[26px] px-2 pt-2 pb-2 transition-shadow",
+              "lg-card rounded-[24px] px-2 pt-2 pb-2 transition-shadow",
               listening && "ring-2 ring-[#ff3b30]/60",
             )}
           >
@@ -544,6 +727,25 @@ export default function ChatView({
                 <ChevronDown size={10} className="shrink-0 opacity-65" />
               </button>
               <div className="flex-1" />
+              {followUpSuggestions.length > 0 && !busy && (
+                <button
+                  type="button"
+                  onClick={() => setSugOpen((v) => !v)}
+                  title={sugOpen ? "সাজেশন লুকান" : "পরবর্তী সাজেশন দেখুন"}
+                  aria-label={sugOpen ? "Hide suggestions" : "Show suggestions"}
+                  className={cn(
+                    "press relative flex h-8 w-8 items-center justify-center rounded-full transition-all",
+                    sugOpen
+                      ? "bg-gradient-to-br from-[#0a84ff]/18 to-[#5e5ce6]/18 text-[#0a84ff] ring-1 ring-[#0a84ff]/28"
+                      : "text-label2 hover:bg-[#0a84ff]/10 hover:text-[#0a84ff]",
+                  )}
+                >
+                  <Sparkles size={16} />
+                  {!sugOpen && (
+                    <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#0a84ff] shadow-[0_0_6px_#0a84ff]" />
+                  )}
+                </button>
+              )}
               <button
                 onClick={toggleMic}
                 title={listening ? "Stop voice" : "Voice input"}
@@ -693,6 +895,41 @@ export default function ChatView({
           </div>
         </div>
       </Sheet>
+      {/* Gemini-style AI Image Studio */}
+      {editImgIdx !== null && files[editImgIdx]?.previewUrl && (
+        <ImageStudioSheet
+          open={editImgIdx !== null}
+          src={files[editImgIdx].previewUrl!}
+          name={files[editImgIdx].name}
+          onClose={() => setEditImgIdx(null)}
+          onToast={showToast}
+          onApply={(dataUrl, newName) => {
+            setFiles((prev) =>
+              prev.map((item, idx) =>
+                idx === editImgIdx
+                  ? { ...item, name: newName, previewUrl: dataUrl, mimeType: "image/png" }
+                  : item,
+              ),
+            );
+          }}
+        />
+      )}
+
+      {/* Artifacts Studio */}
+      <ArtifactsSheet
+        open={artifactsOpen}
+        active={activeArtifact}
+        onSelect={setActiveArtifact}
+        onClose={() => setArtifactsOpen(false)}
+        onToast={showToast}
+      />
+
+      {/* Gemini-style Inline PDF Preview Modal */}
+      <PdfPreviewSheet
+        data={pdfPreview}
+        onClose={() => setPdfPreview(null)}
+        onToast={showToast}
+      />
     </div>
   );
 }

@@ -17,8 +17,8 @@ export function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: 
 export function MenuButton({ className }: { className?: string }) {
   return (
     <button onClick={() => useRuntime.getState().set({ drawer: true })} aria-label="Menu"
-      className={cn("press flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-label md:hidden lg-pill", className)}>
-      <Menu size={18} />
+      className={cn("press flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-label md:hidden lg-pill", className)}>
+      <Menu size={15} />
     </button>
   );
 }

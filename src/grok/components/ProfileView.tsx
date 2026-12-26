@@ -735,7 +735,7 @@ export default function ProfileView({
               </Group>
 
               <div className="flex items-center justify-center gap-1.5 pb-4 text-[12px] text-label3">
-                <Sparkles size={11} /> nSpace · Liquid Glass · Free AI v3.0
+                <Sparkles size={11} /> VisaHOBe · Liquid Glass · PTE. LTD.
               </div>
             </div>
           </div>

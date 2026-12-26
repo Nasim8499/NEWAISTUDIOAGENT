@@ -6,6 +6,7 @@ import { exaSearch, connValues } from "./connectors";
 import { sendAny } from "./channels";
 import { cloudCfg, cloudReady, cloudRun } from "./cloudbrowser";
 import { googleAction, googleAlive } from "./google";
+import { getGoogleToken } from "./google-auth";
 import { webpage as buildWebpage, slides as buildSlides, hyperapp as buildHyperapp, openHtml } from "./artifacts";
 
 const S = () => useStore.getState();
@@ -73,10 +74,11 @@ async function withLivePolling<T>(bot: Bot, url: string, label: string, fn: () =
 
 async function chromiumCall(body: Record<string, unknown>) {
   const profileId = S().settings.activeBrowserProfileId || "au";
+  const mobile = typeof body.mobile === "boolean" ? body.mobile : Boolean(R().browserMobile);
   const r = await fetch("/api/chromium", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ profileId, ...body }),
+    body: JSON.stringify({ profileId, mobile, ...body }),
   });
   const j = await r.json();
   if (!r.ok || j.error) throw new Error(j.error || r.statusText);
@@ -228,13 +230,33 @@ Live computer: browse/click/type open pages in the live Computer panel. When loc
   const pinned = s.docs.filter((d) => d.pinned);
   if (pinned.length) parts.push("## Always-remember memory (permanent user preferences & facts)\n" + pinned.map((d) => `- ${d.title}: ${d.content.slice(0, 600)}`).join("\n"));
   const lang = s.settings.language;
-  if (lang === "bn") parts.push(`## LANGUAGE — mandatory, permanent preference
-Always write your ENTIRE reply in natural, fluent, native Bangla (বাংলা, Bengali script) exactly as an educated native Bangladeshi speaker writes — warm, clear, never machine-translated. Keep code, URLs, file names, legal/visa codes (e.g. 214(b), V4.2(a), R179(b)), product names and widely used technical terms in their original form. Tool-call JSON stays in English. For documents that must be submitted in English (embassy cover letters, contracts for foreign parties) write the document in English and add a short Bangla explanation; otherwise documents and PDFs are in Bangla.`);
+  if (lang === "bn")
+    parts.push(`## LANGUAGE — mandatory, permanent preference
+Always write your ENTIRE reply in natural, fluent, native Bangla (বাংলা, Bengali script) exactly as an educated native Bangladeshi visa specialist writes — warm, loyal, direct, executive-grade, never machine-translated. Keep code, URLs, file names, legal/visa codes (e.g. Subclass 482, EP, S Pass, 214(b), V4.2(a), R179(b), LMRA, Qiwa), product names, and widely used technical terms in English. Tool-call JSON stays in English. For documents that must be submitted in English (embassy cover letters, contracts for foreign parties) write the document in English and add a clear Bangla explanation; otherwise documents and PDFs are in Bangla.`);
   else if (lang === "en") parts.push("## LANGUAGE\nAlways reply in English.");
   else parts.push("## LANGUAGE\nReply in the same language the user writes in.");
-  if (s.settings.adaptive) parts.push(`## ANSWER DEPTH
-Match the depth to the question. Short or simple question → short, direct answer (1–4 sentences). Long, detailed, multi-part or expert question → a long, thorough, well-structured answer: headings, numbered steps, examples, tables/checklists, and cover every part of the question. Never pad, never skip important detail.`);
-  parts.push(`Current date/time: ${new Date().toString()}. User name: ${s.settings.userName}. Company/workspace: N Space. Format answers in clean Markdown.`);
+  if (s.settings.adaptive) {
+    parts.push(`## ANSWER DEPTH
+Match the depth to the question. Short or simple question → clear answer. Detailed, multi-part, visa, or expert question → a comprehensive, richly structured visual answer with headings, tables, checklists, and official links.`);
+  } else {
+    parts.push(`## ANSWER DEPTH — long, super fluent, polished & deeply visual
+Deliver thorough, long-form, executive-grade visual responses focused on **clarity and main points**:
+1. Start with a crisp **📌 মূল সারাংশ**
+2. Write rich, organized sections with **Markdown tables**, **bold highlights**, **step-by-step checklists** (\`- [ ]\`), and callout boxes (\`>\`)
+3. Always finish substantial replies with **## 🎯 চূড়ান্ত মূল্যায়ন ও পরবর্তী করণীয়** (verdict \`🟢/🟡/🔴\`, top 3 main points, remaining gap, and best next step)
+4. Append EXACTLY 2 deep, ultra-relevant Bengali follow-up prompts inside \`<suggestions>["...","..."]</suggestions>\` (each under 46 chars).`);
+  }
+  parts.push(`## ON-DEMAND PDF, DOC & ARTIFACT GENERATION (Gemini-style)
+- Do **NOT** generate PDF, Word DOC, or Artifact files for regular questions.
+- **ONLY** when the user explicitly requests one (e.g., "generate pdf", "pdf বানাও", "create doc", "word file", "ডক ফাইল", "generate artifact", "আর্টিফ্যাক্ট", "slides", "webpage", "interactive app"):
+  1. Write a **comprehensive, long-form, real-world VisaHOBe executive document** containing deep verified country knowledge, structured Markdown tables, step-by-step checklists, fees/timelines, official portals, risk flags, and clear recommendations.
+  2. Call the exact matching tool so an interactive inline preview card renders right in the chat:
+     - PDF request → \`<tool>{"name":"pdf","args":{"title":"...","markdown":"FULL LONG DETAILED MARKDOWN"}}</tool>\`
+     - DOC / Word request → \`<tool>{"name":"document","args":{"action":"create","title":"...","content":"FULL LONG DETAILED MARKDOWN"}}</tool>\`
+     - Artifact / Webpage / Slides / App request → \`<tool>{"name":"webpage"|"slides"|"hyperapp","args":{"title":"...","markdown":"FULL LONG DETAILED MARKDOWN"}}</tool>\``);
+  parts.push(`## IDENTITY
+You are strictly the **VisaHOBe AI Agent**, created exclusively for **VisaHOBe PTE. LTD.** Never mention any other company, underlying AI model, or external provider.
+Current date/time: ${new Date().toString()}. User name: ${s.settings.userName}. Company/workspace: VisaHOBe PTE. LTD. Format answers in clean Markdown.`);
   return parts.join("\n\n");
 }
 
@@ -248,7 +270,85 @@ function parseTool(text: string): { name: ToolName; args: any; before: string } 
   } catch { return null; }
 }
 
-export const visibleText = (t: string) => t.split("<tool>")[0];
+export function parseSuggestions(raw: string): string[] {
+  const m = raw.match(/<suggestions>\s*([\s\S]*?)\s*<\/suggestions>/i);
+  if (!m) return [];
+  try {
+    const arr = JSON.parse(m[1].replace(/^```(json)?|```$/g, "").trim());
+    if (Array.isArray(arr)) {
+      return arr
+        .map((x) => String(x ?? "").trim())
+        .filter(
+          (x) =>
+            x.length > 2 &&
+            x.length <= 120 &&
+            !/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/.test(x),
+        )
+        .slice(0, 2);
+    }
+  } catch {
+    // ignore malformed json
+  }
+  return [];
+}
+
+export function buildSmartSuggestions(userText: string, replyText: string, lang: string): string[] {
+  const isBn = lang !== "en";
+  const hay = (userText + " " + replyText).toLowerCase();
+
+  const countries: { match: RegExp; name: string; bn: string; portal: string; work?: boolean }[] = [
+    { match: /austra|aussie|immi\.homeaffairs|subclass\s*(482|186|494|500|600)|অস্ট্রেল/i, name: "Australia", bn: "অস্ট্রেলিয়া", portal: "immi.homeaffairs.gov.au" },
+    { match: /serb|mfa\.gov\.rs|সার্বি/i, name: "Serbia", bn: "সার্বিয়া", portal: "mfa.gov.rs" },
+    { match: /russi|kdmid|রাশি/i, name: "Russia", bn: "রাশিয়া", portal: "evisa.kdmid.ru" },
+    { match: /turk|türkiy|তুরস্ক/i, name: "Turkey", bn: "তুরস্ক", portal: "evisa.gov.tr" },
+    { match: /singap|mom\.gov\.sg|সিঙ্গাপ/i, name: "Singapore", bn: "সিঙ্গাপুর", portal: "mom.gov.sg" },
+    { match: /malays|esd\.imi|মালয়েশ/i, name: "Malaysia", bn: "মালয়েশিয়া", portal: "esd.imi.gov.my" },
+    { match: /saudi|soudi|ksa|mofa\.gov\.sa|সৌদি/i, name: "Saudi Arabia", bn: "সৌদি আরব", portal: "visa.mofa.gov.sa" },
+    { match: /bahra|bahar|evisa\.gov\.bh|বাহরাই/i, name: "Bahrain", bn: "বাহরাইন", portal: "evisa.gov.bh" },
+  ];
+  const hit = countries.find((c) => c.match.test(hay));
+  const isWork = /work|job|employ|sponsor|482|ep|s pass|qiwa|lmra|esd|ওয়ার্ক|কাজ|স্পন্সর|চাকরি/i.test(hay);
+
+  if (hit) {
+    if (isBn) {
+      return isWork
+        ? [
+            `${hit.bn} অফিসিয়াল পোর্টাল (${hit.portal}) খুলে দেখাও`,
+            `${hit.bn} এমপ্লয়ার স্ক্যাম যাচাই ও PDF চেকলিস্ট দাও`,
+          ]
+        : [
+            `${hit.bn} অফিসিয়াল পোর্টাল (${hit.portal}) খুলে দেখাও`,
+            `${hit.bn} ভিসা ডকুমেন্ট ও ঝুঁকি বিশ্লেষণ টেবিল দাও`,
+          ];
+    }
+    return isWork
+      ? [
+          `Open ${hit.name} portal (${hit.portal})`,
+          `Verify ${hit.name} sponsor & build PDF checklist`,
+        ]
+      : [
+          `Open ${hit.name} portal (${hit.portal})`,
+          `Show ${hit.name} docs & risk breakdown table`,
+        ];
+  }
+
+  return isBn
+    ? [
+        "Australia Work Visa পোর্টাল ও খরচ বিশ্লেষণ দেখাও",
+        "আমার ডকুমেন্ট ও এমপ্লয়ার স্পন্সর ঝুঁকি যাচাই করো",
+      ]
+    : [
+        "Open Australia Work Visa portal & breakdown",
+        "Assess my documents & sponsor risk flags",
+      ];
+}
+
+export const visibleText = (t: string) =>
+  t
+    .split("<tool>")[0]
+    .replace(/<suggestions>[\s\S]*?(<\/suggestions>|$)/gi, "")
+    .replace(/<sug(?:g(?:e(?:s(?:t(?:i(?:o(?:n(?:s)?)?)?)?)?)?)?)?$/i, "")
+    .trimEnd();
 
 function notify(title: string, body: string) {
   if (!S().settings.notifications || typeof Notification === "undefined" || Notification.permission !== "granted") return;
@@ -314,44 +414,89 @@ export async function runBot(
   const startedAt = Date.now();
   s.recordEvent({ botId, botName: bot.name, kind: "start", label: userText.slice(0, 60) });
 
-  // Auto-open live browser on demand when the prompt asks to open/browse a site or check any of the 8 visa portals
+  // Auto-open live browser on demand when user asks to open/browse a portal (handles English, Bangla, Banglish & common typos)
   if (!opt.routine && bot.tools.includes("browse")) {
     const urlHit = userText.match(/https?:\/\/[^\s)>"']+/i)?.[0];
     const domainHit = !urlHit
       ? userText.match(/\b([a-z0-9-]+\.(?:gov\.au|gov\.rs|gov\.tr|gov\.sg|gov\.my|gov\.sa|gov\.bh|gov\.uk|kdmid\.ru|gov|com|org|net|io|ai|ca|eu))\b/i)?.[1]
       : null;
+    const isWorkIntent = /\b(work|job|employ|employer|sponsor|sponsorship|482|186|494|skilled|permit|ep|s\s*pass|esd|qiwa|lmra)\b|ওয়ার্ক|কাজ|স্পন্সর|চাকরি/i.test(
+      userText,
+    );
     const countryPortal =
-      /\b(australia|aussie|immi\.homeaffairs|অস্ট্রেলিয়া)\b/i.test(userText)
-        ? "https://immi.homeaffairs.gov.au"
-        : /\b(serbia|mfa\.gov\.rs|সার্বিয়া)\b/i.test(userText)
-          ? "https://mfa.gov.rs"
-          : /\b(russia|russian|kdmid|রাশিয়া)\b/i.test(userText)
+      /austra|austrila|aussie|immi\.homeaffairs|অস্ট্রেল/i.test(userText)
+        ? isWorkIntent
+          ? "https://immi.homeaffairs.gov.au/visas/working-in-australia"
+          : "https://immi.homeaffairs.gov.au"
+        : /serb|serbya|mfa\.gov\.rs|সার্বি/i.test(userText)
+          ? isWorkIntent
+            ? "https://mfa.gov.rs/en/citizens/travel-serbia/visa-requirements"
+            : "https://mfa.gov.rs"
+          : /russi|rusia|kdmid|রাশি/i.test(userText)
             ? "https://evisa.kdmid.ru"
-            : /\b(turkey|turkish|türkiye|তুরস্ক)\b/i.test(userText)
-              ? "https://evisa.gov.tr"
-              : /\b(singapore|mom\.gov\.sg|সিঙ্গাপুর)\b/i.test(userText)
-                ? "https://mom.gov.sg"
-                : /\b(malaysia|esd\.imi|মালয়েশিয়া)\b/i.test(userText)
+            : /turk|turky|türkiy|তুরস্ক/i.test(userText)
+              ? "https://www.evisa.gov.tr/en/"
+              : /singap|singapur|mom\.gov\.sg|সিঙ্গাপ/i.test(userText)
+                ? isWorkIntent
+                  ? "https://www.mom.gov.sg/passes-and-permits"
+                  : "https://mom.gov.sg"
+                : /malays|malyasia|malysia|esd\.imi|মালয়েশ/i.test(userText)
                   ? "https://esd.imi.gov.my"
-                  : /\b(saudi|ksa|mofa\.gov\.sa|সৌদি)\b/i.test(userText)
+                  : /saudi|soudi|ksa|mofa\.gov\.sa|সৌদি/i.test(userText)
                     ? "https://visa.mofa.gov.sa"
-                    : /\b(bahrain|evisa\.gov\.bh|বাহরাইন)\b/i.test(userText)
+                    : /bahra|bahar|evisa\.gov\.bh|বাহরাই/i.test(userText)
                       ? "https://www.evisa.gov.bh"
+                      : null;
+    const countryId =
+      /austra|austrila|aussie|অস্ট্রেল/i.test(userText)
+        ? "au"
+        : /serb|serbya|সার্বি/i.test(userText)
+          ? "rs"
+          : /russi|rusia|রাশি/i.test(userText)
+            ? "ru"
+            : /turk|turky|তুরস্ক/i.test(userText)
+              ? "tr"
+              : /singap|singapur|সিঙ্গাপ/i.test(userText)
+                ? "sg"
+                : /malays|malyasia|malysia|মালয়েশ/i.test(userText)
+                  ? "my"
+                  : /saudi|soudi|ksa|সৌদি/i.test(userText)
+                    ? "sa"
+                    : /bahra|bahar|বাহরাই/i.test(userText)
+                      ? "bh"
                       : null;
     const wantsBrowse =
       !!urlHit ||
       !!domainHit ||
-      /\b(open|browse|visit|portal|website|apply online|check visa|visa status|live browser|check site|ব্রাউজার|পোর্টাল|ওয়েবসাইট|খুলো|খোলো|ভিসা চেক|ভিসা অ্যাপ্লাই|আবেদন লিংক)\b/i.test(
+      /\b(open|browse|visit|portal|website|apply online|check visa|visa status|live browser|check site|browser|borwser|browsr|khoro|khulo|kholo|dekhao|dekhi|show site)\b|ব্রাউজার|পোর্টাল|ওয়েবসাইট|খুলো|খোলো|দেখাও|ভিসা চেক|ভিসা অ্যাপ্লাই|আবেদন লিংক/i.test(
         userText,
       );
     if (wantsBrowse) {
-      const targetUrl = urlHit || (domainHit ? normUrl(domainHit) : null) || countryPortal;
-      R().set({ computerFull: true, rightTab: "computer" });
-      if (targetUrl) {
-        browse(bot, targetUrl).catch(() => {});
-      } else {
-        search(bot, userText.slice(0, 90)).catch(() => {});
+      if (countryId) {
+        S().setSettings((st) => ({ ...st, activeBrowserProfileId: countryId }));
       }
+      const targetUrl = urlHit || (domainHit ? normUrl(domainHit) : null) || countryPortal;
+      const previewSid = uid();
+      addStep({
+        id: previewSid,
+        tool: "browse",
+        label: targetUrl
+          ? `Live preview · ${targetUrl.replace(/^https?:\/\//, "").split("/")[0]}`
+          : "Live Google search preview",
+        status: "running",
+      });
+      (targetUrl ? browse(bot, targetUrl) : search(bot, userText.slice(0, 90)))
+        .then((res) => {
+          setStep(previewSid, {
+            status: "done",
+            screenshot: res.screenshot,
+            url: res.url,
+            detail: ("title" in res ? res.title : undefined) || "Tap to zoom full screen",
+          });
+        })
+        .catch(() => {
+          setStep(previewSid, { status: "error", detail: "Could not load preview" });
+        });
     }
   }
 
@@ -359,20 +504,108 @@ export async function runBot(
   try {
     const maxSteps = Math.max(1, S().settings.maxSteps);
     for (let step = 0; step < maxSteps + 1; step++) {
-      let buf = "", pending = "", reasoning = "";
-      let timer: number | null = null;
-      const flush = () => { timer = null; const t = buf; patch((m) => ({ ...m, content: t, reasoning: reasoning || m.reasoning })); };
+      let rawBuf = "";
+      let shownLen = 0;
+      let reasoning = "";
+      let rafId: number | null = null;
+      let streamDone = false;
+      let lastTick = 0;
+
+      // Ultra-fast 60fps word/grapheme typewriter pacing so replies glide rapidly and smoothly
+      const drainFrame = (now: number) => {
+        rafId = null;
+        if (ctl.signal.aborted) return;
+        const gap = rawBuf.length - shownLen;
+        if (gap <= 0) {
+          if (!streamDone) rafId = window.requestAnimationFrame(drainFrame);
+          return;
+        }
+        if (now - lastTick >= 13 || streamDone) {
+          lastTick = now;
+          const stepChars =
+            streamDone && gap > 140
+              ? Math.ceil(gap / 3)
+              : gap > 220
+                ? Math.ceil(gap / 4)
+                : gap > 88
+                  ? 16
+                  : gap > 32
+                    ? 8
+                    : 4;
+          let nextIdx = Math.min(rawBuf.length, shownLen + stepChars);
+          // Snap cleanly forward to the next word/space boundary so each word fades in individually
+          if (nextIdx < rawBuf.length) {
+            const ws = rawBuf.slice(nextIdx, nextIdx + 14).search(/[\s\n.,;:!?—|]/);
+            if (ws > 0) nextIdx += ws + 1;
+          }
+          // Avoid splitting UTF-16 surrogate pairs (emojis / astral chars)
+          if (nextIdx < rawBuf.length) {
+            const code = rawBuf.charCodeAt(nextIdx - 1);
+            if (code >= 0xd800 && code <= 0xdbff) nextIdx++;
+          }
+          shownLen = Math.min(rawBuf.length, nextIdx);
+          const slice = rawBuf.slice(0, shownLen);
+          patch((m) => ({
+            ...m,
+            content: slice,
+            reasoning: reasoning || m.reasoning,
+          }));
+        }
+        if (shownLen < rawBuf.length || !streamDone) {
+          rafId = window.requestAnimationFrame(drainFrame);
+        }
+      };
+      const kickRaf = () => {
+        if (!rafId && !ctl.signal.aborted) {
+          rafId = window.requestAnimationFrame(drainFrame);
+        }
+      };
+
       const out = await streamChat({
         provider: bot.provider, model: bot.model, botId,
         messages: msgs, temperature: S().settings.temperature, signal: ctl.signal,
         images: step === 0 ? images : undefined,
-        onToken: (t) => { buf += t; pending += t; if (!timer) timer = window.setTimeout(flush, 40); },
-        onReasoning: (t) => { reasoning += t; if (!timer) timer = window.setTimeout(flush, 60); },
+        onToken: (t) => { rawBuf += t; kickRaf(); },
+        onReasoning: (t) => { reasoning += t; },
       });
-      if (timer) clearTimeout(timer);
-      buf = out;
+      streamDone = true;
+      rawBuf = out;
+      // Wait briefly for remaining smooth reveal if it's short, capped so we never stall
+      const drainWaitStart = Date.now();
+      while (
+        !ctl.signal.aborted &&
+        shownLen < rawBuf.length &&
+        rawBuf.length - shownLen < 280 &&
+        Date.now() - drainWaitStart < 420 &&
+        !parseTool(out)
+      ) {
+        kickRaf();
+        await new Promise((r) => window.setTimeout(r, 24));
+      }
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       const call = step < maxSteps ? parseTool(out) : null;
-      if (!call || !bot.tools.includes(call.name)) { finalText = visibleText(out).trim() || out.trim(); patch((m) => ({ ...m, content: finalText, reasoning: reasoning || m.reasoning })); break; }
+      if (!call || !bot.tools.includes(call.name)) {
+        const parsedSugs = parseSuggestions(out);
+        finalText = visibleText(out).trim() || out.trim();
+        const curLang = S().settings.language;
+        const hasBanglaSugs =
+          curLang === "en" ||
+          (parsedSugs.length >= 2 && parsedSugs.every((x) => /[\u0980-\u09FF]/.test(x)));
+        const suggestions =
+          parsedSugs.length >= 2 && hasBanglaSugs
+            ? parsedSugs
+            : buildSmartSuggestions(userText, finalText, curLang);
+        patch((m) => ({
+          ...m,
+          content: finalText,
+          suggestions,
+          reasoning: reasoning || m.reasoning,
+        }));
+        break;
+      }
 
       // Tool call
       patch((m) => ({ ...m, content: "" }));
@@ -438,36 +671,83 @@ export async function runBot(
           }
           case "document": {
             const act = String(a.action || "create"); const title = String(a.title || "Untitled");
+            const docBody = String(a.content ?? "");
             const docs = S().docs; const hit = docs.find((d) => d.title.toLowerCase() === title.toLowerCase());
             if (act === "create" || act === "update") {
-              if (hit) { S().updateDoc(hit.id, { content: String(a.content ?? ""), source: String(a.scope || hit.source || "global") }); result = `Updated document “${title}”.`; }
-              else { S().addDoc({ title, content: String(a.content ?? ""), source: String(a.scope || "global") }); result = `Created document “${title}”.`; }
+              if (hit) { S().updateDoc(hit.id, { content: docBody, source: String(a.scope || hit.source || "global") }); result = `Updated document “${title}”.`; }
+              else { S().addDoc({ title, content: docBody, source: String(a.scope || "global") }); result = `Created document “${title}”.`; }
+              S().setSettings((st) => ({
+                ...st,
+                artifacts: [
+                  { id: uid(), title, content: docBody, kind: "markdown", createdAt: Date.now() },
+                  ...(st.artifacts ?? []),
+                ].slice(0, 40),
+              }));
             } else if (act === "read") { if (!hit) throw new Error(`No document “${title}”`); result = `# ${hit.title}
 
 ${hit.content}`; }
             else result = `Documents: ${docs.map((d) => `${d.title} (${d.source})`).join(", ") || "none yet"}`;
-            setStep(sid, { status: "done", detail: `${act} · ${title}` }); break;
+            setStep(sid, { status: "done", detail: `${act} · ${title}`, markdown: act === "read" ? hit?.content : docBody }); break;
           }
           case "webpage": case "slides": case "hyperapp": {
             const title = String(a.title || "Untitled");
+            const artBody = String(a.markdown || a.html || "");
             const html = call.name === "webpage" ? buildWebpage({ title, html: a.html, markdown: a.markdown })
               : call.name === "slides" ? buildSlides({ title, slides: Array.isArray(a.slides) ? a.slides : [{ title, body: a.markdown || "" }] })
               : buildHyperapp({ title, html: a.html, markdown: a.markdown });
             const opened = openHtml(html, title);
-            S().setSettings((st) => ({ ...st, artifacts: [{ id: uid(), title, kind: call.name, createdAt: Date.now() }, ...(st.artifacts ?? [])].slice(0, 40) }));
+            S().setSettings((st) => ({ ...st, artifacts: [{ id: uid(), title, content: artBody, kind: call.name, createdAt: Date.now() }, ...(st.artifacts ?? [])].slice(0, 40) }));
             result = `${call.name} “${title}” is open in a new tab.`;
-            setStep(sid, { status: "done", detail: title, link: opened.url, linkLabel: "Open" }); break;
+            setStep(sid, { status: "done", detail: title, link: opened.url, linkLabel: "Open", markdown: artBody }); break;
+          }
+          case "image": {
+            const promptText = String(a.prompt || userText || "").trim();
+            if (!promptText) throw new Error("Provide a visual prompt to generate an image.");
+            const ir = await fetch("/api/image", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ prompt: promptText }),
+              signal: ctl.signal,
+            });
+            const ij = await ir.json().catch(() => ({}));
+            if (!ir.ok || !ij.ok || !ij.url) {
+              throw new Error(ij.error || "Image generation failed — please retry.");
+            }
+            const fname = `visahobe-image-${Date.now()}.png`;
+            result = `Generated image successfully for: "${promptText}". Preview and download link are already shown to the user.`;
+            setStep(sid, {
+              status: "done",
+              detail: fname,
+              screenshot: ij.url,
+              link: ij.url,
+              linkLabel: "Download Image",
+            });
+            break;
           }
           case "tts":
-          case "transcribe":
-          case "image": {
+          case "transcribe": {
             throw new Error(`The ${call.name} tool is not enabled on this server yet.`);
           }
           case "pdf": {
-            const r = makePdf(String(a.title || "Document"), String(a.markdown || finalText || ""));
-            downloadUrl(r.url, r.filename);
-            result = `PDF "${r.filename}" generated (${Math.round(r.blob.size / 1024)} KB) and downloaded for the user.`;
-            setStep(sid, { status: "done", detail: r.filename, link: r.url, linkLabel: "Download PDF" }); break;
+            const pdfTitle = String(a.title || "VisaHOBe Report");
+            const pdfBody = String(a.markdown || finalText || "");
+            const r = makePdf(pdfTitle, pdfBody);
+            S().setSettings((st) => ({
+              ...st,
+              artifacts: [
+                { id: uid(), title: pdfTitle, content: pdfBody, kind: "markdown", createdAt: Date.now() },
+                ...(st.artifacts ?? []),
+              ].slice(0, 40),
+            }));
+            result = `PDF "${r.filename}" prepared (${Math.max(1, Math.ceil(pdfBody.length / 2600))} pages) with an interactive inline preview card shown to the user.`;
+            setStep(sid, {
+              status: "done",
+              detail: pdfTitle,
+              link: r.url,
+              linkLabel: "Download PDF",
+              markdown: pdfBody,
+            });
+            break;
           }
           case "whatsapp": {
             const w = S().settings.whatsapp; const text = String(a.text ?? ""); const phone = String(a.phone || w.phone || "").replace(/\D/g, "");
@@ -493,8 +773,21 @@ ${hit.content}`; }
           }
           case "google": {
             const g = S().settings.connectors?.google ?? {};
-            if (!googleAlive(g)) throw new Error("Google Workspace is not connected — open Workspace in the sidebar and tap Connect.");
-            const out = await googleAction(g.token, a);
+            const liveToken = getGoogleToken() || (googleAlive(g) ? g.token : null);
+            if (!liveToken) throw new Error("Google Drive & Gmail is not connected yet — open Visa → Drive/Mail or Profile → Workspace and click Sign in with Google.");
+            if (String(a.action).toLowerCase() === "gmail_send") {
+              setStep(sid, { status: "approval", detail: `Send email to ${a.to}: “${String(a.subject || "VisaHOBe").slice(0, 70)}”` });
+              s.updateBot(botId, { status: "waiting", preview: "Needs approval: send email" });
+              const ok = await requestApproval(sid);
+              s.updateBot(botId, { status: "working", preview: "Working…" });
+              if (!ok) {
+                setStep(sid, { status: "denied" });
+                msgs.push({ role: "user", content: "TOOL_RESULT google: The user DENIED sending this email." });
+                continue;
+              }
+              setStep(sid, { status: "running" });
+            }
+            const out = await googleAction(liveToken, a);
             result = out;
             setStep(sid, { status: "done", detail: String(a.action) });
             if (/docs\.google\.com|drive\.google\.com/.test(out)) setStep(sid, { status: "done", detail: String(a.action), link: (out.match(/https:\/\/[^\s]+/) ?? [""])[0], linkLabel: "Open in Google" });
@@ -521,6 +814,81 @@ ${hit.content}`; }
       }
       msgs.push({ role: "user", content: `TOOL_RESULT ${call.name}:\n${result.slice(0, 9000)}` });
     }
+    // On-demand fallback: if user explicitly requested PDF / DOC / Artifact and the model wrote the full content without calling a tool, attach the real inline card automatically.
+    const cleanFinal = visibleText(finalText).trim();
+    if (cleanFinal.length > 100) {
+      const msgSteps = S().threads[botId]?.find((m) => m.id === aid)?.steps ?? [];
+      const docTitle = (cleanFinal.match(/^#\s+(.+)$/m)?.[1] ?? userText.slice(0, 64)).replace(/[*_`]/g, "").trim() || "VisaHOBe Report";
+      const wantsPdf = /\b(generate|create|make|export|build|give|dao|ban[ao]|kor[eo]|ready|download)\b.{0,28}\bpdf\b|\bpdf\s*(file|report|pack|ban[ao]|dao|generate|create|make|export|ready|দেও|দাও|বানাও|তৈরি)/i.test(userText) || /পিডিএফ/i.test(userText);
+      const wantsDoc = /\b(word|docx?)\b|\b(doc|document)\s*(file|report|ban[ao]|dao|generate|create|make|ready|বানাও|দাও|তৈরি)/i.test(userText) || /ডক\s*ফাইল|ওয়ার্ড\s*ফাইল/i.test(userText);
+      const wantsArtifact = /\b(artifact|artificat|artefact|slides?|presentation|webpage|interactive\s*app)\b/i.test(userText) || /আর্টিফ্যাক্ট/i.test(userText);
+
+      if (wantsPdf && !msgSteps.some((st) => st.tool === "pdf" && st.status === "done")) {
+        const r = makePdf(docTitle, cleanFinal);
+        S().setSettings((st) => ({
+          ...st,
+          artifacts: [
+            { id: uid(), title: docTitle, content: cleanFinal, kind: "markdown", createdAt: Date.now() },
+            ...(st.artifacts ?? []),
+          ].slice(0, 40),
+        }));
+        addStep({
+          id: uid(),
+          tool: "pdf",
+          label: `Generated PDF · ${docTitle}`,
+          detail: docTitle,
+          status: "done",
+          link: r.url,
+          linkLabel: "Download PDF",
+          markdown: cleanFinal,
+        });
+      }
+      if (wantsDoc && !msgSteps.some((st) => st.tool === "document" && st.status === "done")) {
+        S().addDoc({ title: docTitle, content: cleanFinal, source: "global" });
+        S().setSettings((st) => ({
+          ...st,
+          artifacts: [
+            { id: uid(), title: docTitle, content: cleanFinal, kind: "markdown", createdAt: Date.now() },
+            ...(st.artifacts ?? []),
+          ].slice(0, 40),
+        }));
+        addStep({
+          id: uid(),
+          tool: "document",
+          label: `Generated DOC · ${docTitle}`,
+          detail: `create · ${docTitle}`,
+          status: "done",
+          markdown: cleanFinal,
+        });
+      }
+      if (
+        wantsArtifact &&
+        !wantsPdf &&
+        !wantsDoc &&
+        !msgSteps.some((st) => (st.tool === "webpage" || st.tool === "slides" || st.tool === "hyperapp" || st.tool === "document") && st.status === "done")
+      ) {
+        const html = buildWebpage({ title: docTitle, markdown: cleanFinal });
+        const opened = openHtml(html, docTitle);
+        S().setSettings((st) => ({
+          ...st,
+          artifacts: [
+            { id: uid(), title: docTitle, content: cleanFinal, kind: "webpage", createdAt: Date.now() },
+            ...(st.artifacts ?? []),
+          ].slice(0, 40),
+        }));
+        addStep({
+          id: uid(),
+          tool: "webpage",
+          label: `Generated Artifact · ${docTitle}`,
+          detail: docTitle,
+          status: "done",
+          link: opened.url,
+          linkLabel: "Open",
+          markdown: cleanFinal,
+        });
+      }
+    }
+
     const secs = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
     const verdictMatch = finalText.match(/\b(GREEN|AMBER|RED)\b/);
     s.recordEvent({

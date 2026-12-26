@@ -8,8 +8,9 @@ export const Route = createFileRoute("/api/chromium")({
         try {
           const url = new URL(request.url);
           const action = (url.searchParams.get("action") || "screenshot") as "status" | "screenshot" | "start";
-          const profileId = url.searchParams.get("profileId") || "default";
-          const snap = await runChromiumAction({ action, profileId });
+          const profileId = url.searchParams.get("profileId") || "au";
+          const mobile = url.searchParams.get("mobile") === "1" || url.searchParams.get("mobile") === "true";
+          const snap = await runChromiumAction({ action, profileId, mobile });
           return Response.json(snap);
         } catch (err) {
           const message = err instanceof Error ? err.message : "Chromium session error";
@@ -34,7 +35,8 @@ export const Route = createFileRoute("/api/chromium")({
             | "key";
           const snap = await runChromiumAction({
             action,
-            profileId: typeof body["profileId"] === "string" ? body["profileId"] : "default",
+            profileId: typeof body["profileId"] === "string" ? body["profileId"] : "au",
+            mobile: typeof body["mobile"] === "boolean" ? body["mobile"] : false,
             url: typeof body["url"] === "string" ? body["url"] : undefined,
             query: typeof body["query"] === "string" ? body["query"] : undefined,
             x: typeof body["x"] === "number" ? body["x"] : undefined,

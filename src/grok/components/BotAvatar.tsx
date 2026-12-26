@@ -19,19 +19,55 @@ function isDark(hex: string) {
 }
 
 export default function BotAvatar({ shape, color, status, size = 36, ring = true }: { shape: Shape; color: string; status: BotStatus; size?: number; ring?: boolean }) {
-  const eyeY = shape === "triangle" ? 23 : 19;
-  const eye = isDark(color) ? "#ffffff" : "#111111";
+  const eyeY = shape === "triangle" ? 22 : 18.5;
+  const mouthY = shape === "triangle" ? 27.5 : 24.5;
+  const dark = isDark(color);
+  const eye = dark ? "#ffffff" : "#111827";
+  const cheek = dark ? "rgba(255,255,255,0.22)" : "rgba(255,105,135,0.28)";
+  const working = status === "working";
   return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
-      {ring && status === "waiting" && <span className="pulse-ring absolute inset-0 rounded-full border-2 border-[#ff9500]" />}
-      <svg viewBox="0 0 40 40" width={size} height={size} className={status === "working" ? "bot-bob" : ""}>
+    <div className="relative flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
+      {ring && (
+        <span
+          className={working ? "pulse-ring absolute -inset-0.5 rounded-full border-[1.5px]" : "bot-halo absolute -inset-0.5 rounded-full"}
+          style={{
+            borderColor: working ? color : undefined,
+            background: working ? undefined : `radial-gradient(circle, ${color}33 0%, transparent 72%)`,
+          }}
+        />
+      )}
+      <svg
+        viewBox="0 0 40 40"
+        width={size}
+        height={size}
+        className={working ? "bot-bob relative z-10" : "bot-alive relative z-10"}
+      >
+        <defs>
+          <radialGradient id={`shine-${shape}-${size}`} cx="32%" cy="24%" r="72%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.34" />
+            <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+          </radialGradient>
+        </defs>
         <path d={SHAPES[shape]} fill={color} />
-        {status === "working" && ring && <circle cx="20" cy="20" r="18.6" fill="none" stroke={color} strokeOpacity=".5" strokeWidth="1.3" strokeDasharray="6 5" className="spin-slow" />}
-        <g className={status === "working" ? "eye-look" : ""}>
+        <path d={SHAPES[shape]} fill={`url(#shine-${shape}-${size})`} />
+        {working && ring && (
+          <circle
+            cx="20"
+            cy="20"
+            r="18.6"
+            fill="none"
+            stroke={color}
+            strokeOpacity=".58"
+            strokeWidth="1.4"
+            strokeDasharray="6 4.5"
+            className="spin-slow"
+          />
+        )}
+        <g className={working ? "eye-look" : "eye-look-idle"}>
           {status === "done" ? (
             <>
-              <path d={`M12.5 ${eyeY + 1}q2.5-3.2 5 0`} stroke={eye} strokeWidth="2.2" fill="none" strokeLinecap="round" />
-              <path d={`M22.5 ${eyeY + 1}q2.5-3.2 5 0`} stroke={eye} strokeWidth="2.2" fill="none" strokeLinecap="round" />
+              <path d={`M12.5 ${eyeY + 1}q2.5-3.4 5 0`} stroke={eye} strokeWidth="2.3" fill="none" strokeLinecap="round" />
+              <path d={`M22.5 ${eyeY + 1}q2.5-3.4 5 0`} stroke={eye} strokeWidth="2.3" fill="none" strokeLinecap="round" />
             </>
           ) : status === "error" ? (
             <>
@@ -40,17 +76,42 @@ export default function BotAvatar({ shape, color, status, size = 36, ring = true
             </>
           ) : status === "waiting" ? (
             <>
-              <ellipse cx="15" cy={eyeY - 1} rx="2.6" ry="3.4" fill={eye} />
-              <ellipse cx="25" cy={eyeY - 1} rx="2.6" ry="3.4" fill={eye} />
+              <ellipse cx="15" cy={eyeY - 0.5} rx="2.5" ry="3.2" fill={eye} />
+              <ellipse cx="25" cy={eyeY - 0.5} rx="2.5" ry="3.2" fill={eye} />
+              <circle cx="15.9" cy={eyeY - 1.6} r="0.9" fill={dark ? color : "#ffffff"} />
+              <circle cx="25.9" cy={eyeY - 1.6} r="0.9" fill={dark ? color : "#ffffff"} />
             </>
           ) : (
             <>
-              <ellipse className="eye-blink" cx="15" cy={eyeY} rx="2.3" ry={status === "working" ? 2.3 : 3} fill={eye} />
-              <ellipse className="eye-blink" cx="25" cy={eyeY} rx="2.3" ry={status === "working" ? 2.3 : 3} fill={eye} />
+              <ellipse className="eye-blink" cx="15" cy={eyeY} rx="2.35" ry={working ? 2.4 : 2.9} fill={eye} />
+              <ellipse className="eye-blink" cx="25" cy={eyeY} rx="2.35" ry={working ? 2.4 : 2.9} fill={eye} />
+              <circle className="eye-blink" cx="15.8" cy={eyeY - 0.9} r="0.75" fill={dark ? color : "#ffffff"} fillOpacity="0.85" />
+              <circle className="eye-blink" cx="25.8" cy={eyeY - 0.9} r="0.75" fill={dark ? color : "#ffffff"} fillOpacity="0.85" />
+            </>
+          )}
+          {/* Subtle animated cheeks & expressive emoji smile */}
+          {status !== "error" && (
+            <>
+              <ellipse cx="11.8" cy={eyeY + 3.8} rx="2.1" ry="1.1" fill={cheek} />
+              <ellipse cx="28.2" cy={eyeY + 3.8} rx="2.1" ry="1.1" fill={cheek} />
+              <path
+                d={working ? `M17.2 ${mouthY}q2.8 2.4 5.6 0` : `M16.5 ${mouthY - 0.3}q3.5 2.7 7 0`}
+                stroke={eye}
+                strokeWidth="1.7"
+                strokeOpacity="0.78"
+                fill="none"
+                strokeLinecap="round"
+              />
             </>
           )}
         </g>
       </svg>
+      {working && size >= 24 && (
+        <span className="absolute -right-0.5 -bottom-0.5 z-20 flex h-2.5 w-2.5 items-center justify-center">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#34c759] opacity-70" />
+          <span className="relative inline-flex h-2 w-2 rounded-full border border-white bg-[#34c759]" />
+        </span>
+      )}
     </div>
   );
 }
