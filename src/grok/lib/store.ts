@@ -526,7 +526,7 @@ const DEFAULT_SETTINGS: Settings = {
   userName: "You",
   theme: "light",
   language: "bn",
-  adaptive: false,
+  adaptive: true,
   voice: { lang: "bn-BD", punctuate: true },
   research: { exaKey: "", useExa: false },
   base44: { agentId: "", baseUrl: "https://app.base44.com" },
