@@ -1,5 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getGeminiClient, resolveGeminiModel } from "@/lib/gemini.server";
+import {
+  formatGeminiError,
+  getGeminiClient,
+  resolveGeminiModel,
+} from "@/lib/gemini.server";
 import { buildAgentBrainContext } from "@/lib/visa-brain.server";
 
 interface IncomingMessage {
@@ -69,11 +73,17 @@ async function streamOpenAiCompatible(
   signal: AbortSignal,
   send: (p: Record<string, unknown>) => void,
 ) {
+  const timeoutSignal = AbortSignal.timeout(45_000);
+  const combinedSignal =
+    typeof AbortSignal.any === "function"
+      ? AbortSignal.any([signal, timeoutSignal])
+      : signal;
+
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body),
-    signal,
+    signal: combinedSignal,
   });
 
   if (!res.ok) {
@@ -81,7 +91,7 @@ async function streamOpenAiCompatible(
     let msg = errText || `Request failed (${res.status})`;
     try {
       const j = JSON.parse(errText) as {
-        error?: { message?: string } | string;
+        error?: { message?: string; code?: string } | string;
         message?: string;
       };
       msg =
@@ -90,6 +100,13 @@ async function streamOpenAiCompatible(
         msg;
     } catch {
       // keep raw
+    }
+    if (res.status === 402 || res.status === 429) {
+      throw new Error(
+        msg.length <= 240
+          ? msg
+          : "Free provider rate limit reached. Please wait briefly or configure OPENCODE_API_KEY / OPENROUTER_API_KEY in Settings > Secrets.",
+      );
     }
     throw new Error(msg);
   }
@@ -345,36 +362,41 @@ export const Route = createFileRoute("/api/chat")({
             );
 
             return sseResponse(async (send) => {
-              const stream = await ai.interactions.create({
-                model,
-                input:
-                  inputSteps.length === 1 && turns[0]?.role === "user" && !rawImages.length
-                    ? turns[0].content
-                    : inputSteps,
-                ...(systemInstruction
-                  ? { system_instruction: systemInstruction }
-                  : {}),
-                tools: [{ type: "google_search" }],
-                stream: true,
-                store: false,
-              });
+              try {
+                const stream = await ai.interactions.create({
+                  model,
+                  input:
+                    inputSteps.length === 1 && turns[0]?.role === "user" && !rawImages.length
+                      ? turns[0].content
+                      : inputSteps,
+                  ...(systemInstruction
+                    ? { system_instruction: systemInstruction }
+                    : {}),
+                  tools: [{ type: "google_search" }],
+                  stream: true,
+                  store: false,
+                });
 
-              for await (const event of stream) {
-                if (request.signal.aborted) break;
-                if (
-                  event.event_type === "step.delta" &&
-                  event.delta.type === "text" &&
-                  event.delta.text
-                ) {
-                  send({ text: event.delta.text });
-                } else if (
-                  event.event_type === "step.delta" &&
-                  event.delta.type === "thought_summary" &&
-                  event.delta.content?.type === "text" &&
-                  event.delta.content.text
-                ) {
-                  send({ reasoning: event.delta.content.text });
+                for await (const event of stream) {
+                  if (request.signal.aborted) break;
+                  if (
+                    event.event_type === "step.delta" &&
+                    event.delta.type === "text" &&
+                    event.delta.text
+                  ) {
+                    send({ text: event.delta.text });
+                  } else if (
+                    event.event_type === "step.delta" &&
+                    event.delta.type === "thought_summary" &&
+                    event.delta.content?.type === "text" &&
+                    event.delta.content.text
+                  ) {
+                    send({ reasoning: event.delta.content.text });
+                  }
                 }
+              } catch (err) {
+                const msg = formatGeminiError(err);
+                throw new Error(msg);
               }
             }, request.signal);
           }

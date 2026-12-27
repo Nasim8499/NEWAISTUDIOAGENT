@@ -77,7 +77,20 @@ async function callOpenAiJson(
   });
   if (!res.ok) {
     const t = await res.text().catch(() => res.statusText);
-    throw new Error(t || `HTTP ${res.status}`);
+    let msg = t || `HTTP ${res.status}`;
+    try {
+      const parsed = JSON.parse(t) as {
+        error?: { message?: string } | string;
+        message?: string;
+      };
+      msg =
+        (typeof parsed.error === "object" ? parsed.error?.message : parsed.error) ||
+        parsed.message ||
+        msg;
+    } catch {
+      // keep raw text
+    }
+    throw new Error(msg);
   }
   const data = (await res.json()) as {
     choices?: { message?: { content?: string } }[];
@@ -233,25 +246,45 @@ ${docsSummary || "(No documents attached.)"}`;
             process.env["OPENCODE_BASE_URL"] ||
             "https://opencode.ai/inference/openai/v1"
           ).replace(/\/$/, "");
-          const opencodeKey = process.env["OPENCODE_API_KEY"];
+          const opencodeKeys = [
+            process.env["OPENCODE_API_KEY"],
+            process.env["OPENCODE_API_KEY_FALLBACK"],
+          ].filter((k): k is string => Boolean(k && k.trim()));
+          const deepseekKey = process.env["DEEPSEEK_API_KEY"];
           const openrouterKey = process.env["OPENROUTER_API_KEY"];
           const gemini = getGeminiClient();
 
           let rawText = "";
           let modelUsed = "";
 
-          if (opencodeKey) {
+          for (const key of opencodeKeys) {
+            if (rawText) break;
             try {
               rawText = await callOpenAiJson(
                 `${opencodeBase}/chat/completions`,
-                { Authorization: `Bearer ${opencodeKey}` },
+                { Authorization: `Bearer ${key}` },
                 "deepseek-v4.1-flash-free",
                 systemPrompt,
                 userPrompt,
               );
               modelUsed = "opencode/deepseek-v4.1-flash-free";
             } catch {
-              // continue to next gateway
+              // continue to next key/gateway
+            }
+          }
+
+          if (!rawText && deepseekKey) {
+            try {
+              rawText = await callOpenAiJson(
+                "https://api.deepseek.com/chat/completions",
+                { Authorization: `Bearer ${deepseekKey}` },
+                "deepseek-chat",
+                systemPrompt,
+                userPrompt,
+              );
+              modelUsed = "deepseek/deepseek-chat";
+            } catch {
+              // continue
             }
           }
 
@@ -282,13 +315,10 @@ ${docsSummary || "(No documents attached.)"}`;
                 system_instruction: systemPrompt,
                 store: false,
               });
-              const out = res.steps?.flatMap((s) =>
-                s.type === "model_output" ? s.content ?? [] : [],
-              );
-              rawText = (out ?? [])
-                .map((c) => (c.type === "text" ? c.text ?? "" : ""))
-                .join("");
-              modelUsed = "gemini/gemini-helium";
+              rawText = res.output_text ?? "";
+              if (rawText) {
+                modelUsed = "gemini/gemini-helium";
+              }
             } catch {
               // continue to keyless free fallback
             }

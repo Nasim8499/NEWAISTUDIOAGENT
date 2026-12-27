@@ -13,6 +13,7 @@ export const Route = createFileRoute("/api/health")({
           openrouter: Boolean(process.env["OPENROUTER_API_KEY"]),
           runCloud: Boolean(process.env["RUN_CLOUD_API_URL"]),
           runCloudKey: Boolean(process.env["RUN_CLOUD_API_KEY"]),
+          freeFallback: true,
           chromium: true,
         });
       },
