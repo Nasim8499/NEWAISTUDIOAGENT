@@ -1201,3 +1201,159 @@ select option { color: #000; }
   background: color-mix(in srgb, currentColor 20%, transparent);
   pointer-events: none;
 }
+
+/* Chats home (phones) */
+.ios-chats-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  color: var(--ios-accent);
+  background: color-mix(in srgb, var(--ios-accent) 12%, transparent);
+  transition: transform 0.16s var(--ios-spring);
+}
+.ios-chats-new:active {
+  transform: scale(0.94);
+}
+.ios-chats-searchwrap {
+  padding: 2px 16px 10px;
+}
+.ios-chats-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 11px;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.ios-chats-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  color: inherit;
+  outline: none;
+}
+.ios-chats-group {
+  overflow: hidden;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--background, #fff) 82%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 8%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.ios-chats-group li + li .ios-chats-row {
+  border-top: 1px solid color-mix(in srgb, currentColor 8%, transparent);
+}
+.ios-chats-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 12px;
+  text-align: left;
+  background: none;
+  border: 0;
+  transition: background 0.14s linear, transform 0.16s var(--ios-spring);
+  -webkit-tap-highlight-color: transparent;
+}
+.ios-chats-row:active {
+  transform: scale(0.99);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.ios-chats-row.is-active {
+  background: color-mix(in srgb, var(--ios-accent) 9%, transparent);
+}
+.ios-chats-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 14px;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
+}
+.ios-chats-avatar.shape-circle { border-radius: 999px; }
+.ios-chats-avatar.shape-squircle { border-radius: 14px; }
+.ios-chats-avatar.shape-pill { border-radius: 999px; }
+.ios-chats-avatar.shape-hex,
+.ios-chats-avatar.shape-diamond { border-radius: 12px; transform: rotate(6deg); }
+.ios-chats-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.ios-chats-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.ios-chats-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.ios-chats-time {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: color-mix(in srgb, currentColor 45%, transparent);
+}
+.ios-chats-preview {
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+}
+.ios-chats-chevron {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-right: 1.6px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-bottom: 1.6px solid color-mix(in srgb, currentColor 28%, transparent);
+  transform: rotate(-45deg);
+}
+.ios-chats-empty {
+  padding: 40px 24px;
+  text-align: center;
+  border-radius: 16px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+
+/* Back-to-Chats chip (phones) */
+.ios-back-chip {
+  position: fixed;
+  left: 12px;
+  top: calc(var(--ios-safe-top) + 54px);
+  z-index: 60;
+  padding: 5px 12px 5px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ios-accent);
+  background: color-mix(in srgb, var(--background, #fff) 82%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  transition: transform 0.16s var(--ios-spring);
+}
+.ios-back-chip:active {
+  transform: scale(0.96);
+}

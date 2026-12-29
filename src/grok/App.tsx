@@ -12,6 +12,7 @@ import BotEditor from "./components/BotEditor";
 import ProfileView from "./components/ProfileView";
 import { OfflineIndicator } from "./components/PWAInstall";
 import MobileTabBar from "@/components/ios/MobileTabBar";
+import ChatsList from "@/components/ios/ChatsList";
 import { hapticTap } from "@/lib/haptics";
 import { Compass } from "lucide-react";
 import { cn } from "./utils/cn";
@@ -48,6 +49,8 @@ export default function App() {
     typeof window !== "undefined" ? localStorage.getItem("ns-collapsed") === "1" : false,
   );
   const [editor, setEditor] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
+  // Phones open on the Chats list (search box first), then drop into a thread.
+  const [mobileChats, setMobileChats] = useState(true);
   const [splashStage, setSplashStage] = useState<"show" | "exit" | "gone">("show");
   const autoTurn = useRef<string | null>(null);
 
@@ -282,6 +285,16 @@ export default function App() {
               if (prompt) setTimeout(() => runBot(bId, prompt), 120);
             }}
           />
+        ) : activeId && !wide && mobileChats ? (
+          <ChatsList
+            bots={bots}
+            activeId={activeId}
+            onSelect={(id) => {
+              selectBot(id);
+              setMobileChats(false);
+            }}
+            onCreate={() => setEditor({ open: true, id: null })}
+          />
         ) : activeId ? (
           <ChatView
             key={activeId}
@@ -307,6 +320,18 @@ export default function App() {
             />
           </div>
         </div>
+      )}
+
+      {/* Phones: back to the Chats list from a thread */}
+      {!wide && section === "agents" && !mobileChats && (
+        <button
+          type="button"
+          onClick={() => setMobileChats(true)}
+          className="ios-back-chip"
+          aria-label="Back to chats"
+        >
+          Chats
+        </button>
       )}
 
       <BotEditor botId={editor.id} open={editor.open} onClose={() => setEditor({ open: false, id: null })} onCreated={selectBot} />
