@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { useEffect, useMemo, useState } from "react";
+import LargeTitle from "@/components/ios/LargeTitle";
 import {
   Globe,
   FileText,
@@ -394,7 +395,7 @@ export default function VisaHubView({
       <header className="lg-bar pt-safe z-10 shrink-0">
         <div className="flex h-[48px] items-center gap-2 px-3 md:px-5">
           <MenuButton />
-          <div className="min-w-0 flex-1">
+          <div className="hidden min-w-0 flex-1 md:block">
             <h1 className="font-display truncate text-[15px] font-extrabold tracking-tight text-label">
               Visa Hub
             </h1>
@@ -434,6 +435,10 @@ export default function VisaHubView({
           </div>
         </div>
       </header>
+      {/* iOS large title (phones only); the compact bar keeps the menu and actions */}
+      <div className="md:hidden">
+        <LargeTitle title="Visa Hub" subtitle="Checklists, artifacts and country intelligence" />
+      </div>
 
       {/* Scrollable Body */}
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3.5 pb-12 sm:px-6">

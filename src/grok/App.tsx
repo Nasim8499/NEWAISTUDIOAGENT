@@ -12,6 +12,7 @@ import BotEditor from "./components/BotEditor";
 import ProfileView from "./components/ProfileView";
 import { OfflineIndicator } from "./components/PWAInstall";
 import MobileTabBar from "@/components/ios/MobileTabBar";
+import { hapticTap } from "@/lib/haptics";
 import { Compass } from "lucide-react";
 import { cn } from "./utils/cn";
 
@@ -205,6 +206,7 @@ export default function App() {
     const dy = Math.abs((e.changedTouches[0]?.clientY ?? touchStart.current.y) - touchStart.current.y);
     if (dy < 80) {
       if (swiping === "open" && dx > 64) {
+        hapticTap();
         setRT({ drawer: true });
       } else if (swiping === "close" && dx < -64) {
         setRT({ drawer: false });
@@ -249,7 +251,7 @@ export default function App() {
           <div
             className={cn(
               "absolute inset-y-0 left-0",
-              !swiping && "transition-transform duration-300 ease-[cubic-bezier(.22,1.12,.28,1)]",
+              !swiping && "transition-transform duration-300 ease-[var(--ios-spring)]",
             )}
             style={{
               transform: drawer
@@ -257,6 +259,7 @@ export default function App() {
                 : `translate3d(${Math.min(0, dragX - 296)}px, 0, 0)`,
             }}
           >
+            <span className="ios-drawer-pill" aria-hidden />
             {sidebar(true)}
           </div>
         </div>

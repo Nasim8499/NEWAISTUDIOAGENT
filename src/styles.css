@@ -1187,3 +1187,17 @@ select option { color: #000; }
     transition: none;
   }
 }
+
+/* Side drawer drag indicator (phones) */
+.ios-drawer-pill {
+  position: absolute;
+  top: calc(var(--ios-safe-top) + 6px);
+  left: 50%;
+  z-index: 5;
+  width: 34px;
+  height: 4px;
+  margin-left: -17px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 20%, transparent);
+  pointer-events: none;
+}
