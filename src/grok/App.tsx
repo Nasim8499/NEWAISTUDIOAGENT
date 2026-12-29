@@ -11,6 +11,7 @@ import ComputerPanel from "./components/ComputerPanel";
 import BotEditor from "./components/BotEditor";
 import ProfileView from "./components/ProfileView";
 import { OfflineIndicator } from "./components/PWAInstall";
+import MobileTabBar from "@/components/ios/MobileTabBar";
 import { Compass } from "lucide-react";
 import { cn } from "./utils/cn";
 
@@ -306,6 +307,16 @@ export default function App() {
       )}
 
       <BotEditor botId={editor.id} open={editor.open} onClose={() => setEditor({ open: false, id: null })} onCreated={selectBot} />
+
+      {/* iOS bottom tab bar on phones; the glass sidebar stays on desktop */}
+      {!wide && (
+        <MobileTabBar
+          value={section}
+          onChange={(next) => {
+            setSection(next);
+          }}
+        />
+      )}
 
       <OfflineIndicator />
 

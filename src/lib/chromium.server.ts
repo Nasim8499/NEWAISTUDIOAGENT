@@ -97,6 +97,28 @@ async function getBrowser(): Promise<Browser> {
   }
   if (store.launching) return store.launching;
 
+  // Hosted remote Chromium (Browserless / Steel / self-hosted): on an edge or
+  // published runtime there is no local Chromium binary, so connect over CDP.
+  const remoteWs = process.env["REMOTE_BROWSER_WS_URL"];
+  if (remoteWs) {
+    store.launching = chromium
+      .connectOverCDP(remoteWs)
+      .then((b) => {
+        store.browser = b;
+        store.launching = null;
+        b.on("disconnected", () => {
+          store.browser = null;
+          store.sessions.clear();
+        });
+        return b;
+      })
+      .catch((err) => {
+        store.launching = null;
+        throw err;
+      });
+    return store.launching;
+  }
+
   const executablePath = findChromiumExecutable();
   store.launching = chromium
     .launch({
