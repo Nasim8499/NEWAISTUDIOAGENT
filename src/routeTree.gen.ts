@@ -15,6 +15,7 @@ import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiChromiumRouteImport } from './routes/api/chromium'
 import { Route as ApiExtractDocRouteImport } from './routes/api/extract-doc'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as ApiImageRouteImport } from './routes/api/image'
 import { Route as ApiSearchRouteImport } from './routes/api/search'
 import { Route as ApiSkillsRouteImport } from './routes/api/skills'
 import { Route as ApiVisaAnalyzeRouteImport } from './routes/api/visa-analyze'
@@ -50,6 +51,11 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
   path: '/api/health',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiImageRoute = ApiImageRouteImport.update({
+  id: '/api/image',
+  path: '/api/image',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSearchRoute = ApiSearchRouteImport.update({
   id: '/api/search',
   path: '/api/search',
@@ -79,6 +85,7 @@ export interface FileRoutesByFullPath {
   '/api/chromium': typeof ApiChromiumRoute
   '/api/extract-doc': typeof ApiExtractDocRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/image': typeof ApiImageRoute
   '/api/search': typeof ApiSearchRoute
   '/api/skills': typeof ApiSkillsRoute
   '/api/visa-analyze': typeof ApiVisaAnalyzeRoute
@@ -91,6 +98,7 @@ export interface FileRoutesByTo {
   '/api/chromium': typeof ApiChromiumRoute
   '/api/extract-doc': typeof ApiExtractDocRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/image': typeof ApiImageRoute
   '/api/search': typeof ApiSearchRoute
   '/api/skills': typeof ApiSkillsRoute
   '/api/visa-analyze': typeof ApiVisaAnalyzeRoute
@@ -104,6 +112,7 @@ export interface FileRoutesById {
   '/api/chromium': typeof ApiChromiumRoute
   '/api/extract-doc': typeof ApiExtractDocRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/image': typeof ApiImageRoute
   '/api/search': typeof ApiSearchRoute
   '/api/skills': typeof ApiSkillsRoute
   '/api/visa-analyze': typeof ApiVisaAnalyzeRoute
@@ -118,6 +127,7 @@ export interface FileRouteTypes {
     | '/api/chromium'
     | '/api/extract-doc'
     | '/api/health'
+    | '/api/image'
     | '/api/search'
     | '/api/skills'
     | '/api/visa-analyze'
@@ -130,6 +140,7 @@ export interface FileRouteTypes {
     | '/api/chromium'
     | '/api/extract-doc'
     | '/api/health'
+    | '/api/image'
     | '/api/search'
     | '/api/skills'
     | '/api/visa-analyze'
@@ -142,6 +153,7 @@ export interface FileRouteTypes {
     | '/api/chromium'
     | '/api/extract-doc'
     | '/api/health'
+    | '/api/image'
     | '/api/search'
     | '/api/skills'
     | '/api/visa-analyze'
@@ -155,6 +167,7 @@ export interface RootRouteChildren {
   ApiChromiumRoute: typeof ApiChromiumRoute
   ApiExtractDocRoute: typeof ApiExtractDocRoute
   ApiHealthRoute: typeof ApiHealthRoute
+  ApiImageRoute: typeof ApiImageRoute
   ApiSearchRoute: typeof ApiSearchRoute
   ApiSkillsRoute: typeof ApiSkillsRoute
   ApiVisaAnalyzeRoute: typeof ApiVisaAnalyzeRoute
@@ -205,6 +218,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/image': {
+      id: '/api/image'
+      path: '/api/image'
+      fullPath: '/api/image'
+      preLoaderRoute: typeof ApiImageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/search': {
       id: '/api/search'
       path: '/api/search'
@@ -243,6 +263,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiChromiumRoute: ApiChromiumRoute,
   ApiExtractDocRoute: ApiExtractDocRoute,
   ApiHealthRoute: ApiHealthRoute,
+  ApiImageRoute: ApiImageRoute,
   ApiSearchRoute: ApiSearchRoute,
   ApiSkillsRoute: ApiSkillsRoute,
   ApiVisaAnalyzeRoute: ApiVisaAnalyzeRoute,
