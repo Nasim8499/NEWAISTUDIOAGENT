@@ -11,6 +11,7 @@ import {
 } from "recharts";
 import { Activity, CheckCircle2, XCircle, Clock, ShieldCheck } from "lucide-react";
 import { useStore } from "../lib/store";
+import VisaAnalyticsChart from "./VisaAnalyticsChart";
 import { LargeTitle } from "./ui";
 import { cn } from "../utils/cn";
 
@@ -112,6 +113,9 @@ export default function AnalyticsView() {
             </div>
           ))}
         </div>
+
+        {/* Recharts Visa Success Rates & Document Readiness */}
+        <VisaAnalyticsChart embedded />
 
         {/* 7-day chart */}
         <div className="lg-panel rounded-[22px] p-4">

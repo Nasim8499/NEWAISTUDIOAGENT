@@ -34,6 +34,7 @@ import {
   docsCreate,
   driveUploadText,
 } from "../lib/google";
+import { MenuButton } from "./ui";
 import { cn } from "../utils/cn";
 
 function GoogleIcon() {
@@ -64,7 +65,17 @@ function extractEmailAddress(raw: string): string {
   return (m ? m[1] : raw).trim();
 }
 
-export default function WorkspaceView({ compact = false }: { compact?: boolean }) {
+export default function WorkspaceView({
+  compact = false,
+  initialTab = "gmail",
+  standalone = false,
+  pageTitle,
+}: {
+  compact?: boolean;
+  initialTab?: "gmail" | "drive" | "docs";
+  standalone?: boolean;
+  pageTitle?: string;
+}) {
   const toast = useRuntime((s) => s.showToast);
 
   const [authState, setAuthState] = useState<{ user: any; token: string | null; checking: boolean }>({
@@ -75,9 +86,14 @@ export default function WorkspaceView({ compact = false }: { compact?: boolean }
   const [signingIn, setSigningIn] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
-  const [tab, setTab] = useState<"gmail" | "drive" | "docs">("gmail");
+  const [tab, setTab] = useState<"gmail" | "drive" | "docs">(initialTab);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTab(initialTab);
+    setActiveMail(null);
+  }, [initialTab]);
 
   // Gmail
   const [mailQuery, setMailQuery] = useState("");
@@ -275,10 +291,67 @@ export default function WorkspaceView({ compact = false }: { compact?: boolean }
     }
   };
 
+  const headerMeta =
+    tab === "drive"
+      ? {
+          title: pageTitle || "Google Drive",
+          sub: "Browse files, save PDFs & create Google Docs",
+          icon: HardDrive,
+          gradient: "linear-gradient(145deg,#34c759,#1a8f3d)",
+        }
+      : tab === "docs"
+        ? {
+            title: pageTitle || "Docs & Upload",
+            sub: "Create formatted Google Docs or save to Drive",
+            icon: FileText,
+            gradient: "linear-gradient(145deg,#4285f4,#1a56db)",
+          }
+        : {
+            title: pageTitle || "Gmail",
+            sub: "Read inbox, search visa emails & send replies",
+            icon: Mail,
+            gradient: "linear-gradient(145deg,#ff453a,#d70015)",
+          };
+  const HeaderIcon = headerMeta.icon;
+
+  const standaloneHeader = standalone ? (
+    <header className="lg-bar pt-safe z-10 shrink-0">
+      <div className="mx-auto flex h-[56px] max-w-[960px] items-center gap-3 px-3.5 md:h-[62px] md:px-7">
+        <MenuButton />
+        <span
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_4px_12px_rgba(15,23,42,0.16)]"
+          style={{ background: headerMeta.gradient }}
+        >
+          <HeaderIcon size={18} strokeWidth={2.2} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h1 className="font-display truncate text-[17.5px] font-bold leading-tight text-label md:text-[19px]">
+            {headerMeta.title}
+          </h1>
+          <div className="hidden truncate text-[12px] text-label2 sm:block">
+            {headerMeta.sub}
+          </div>
+        </div>
+        {token && tab === "gmail" && (
+          <button
+            type="button"
+            onClick={() => setComposeOpen(true)}
+            className="press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#007aff] px-3.5 text-[13px] font-semibold text-white shadow-[0_6px_16px_rgba(0,122,255,0.32)]"
+          >
+            <Plus size={15} strokeWidth={2.5} /> New Mail
+          </button>
+        )}
+      </div>
+    </header>
+  ) : null;
+
   if (authState.checking) {
     return (
-      <div className="flex min-h-[220px] items-center justify-center p-6">
-        <Loader2 size={20} className="animate-spin text-[#0a84ff]" />
+      <div className="flex h-full flex-col">
+        {standaloneHeader}
+        <div className="flex min-h-[220px] flex-1 items-center justify-center p-6">
+          <Loader2 size={24} className="animate-spin text-[#0a84ff]" />
+        </div>
       </div>
     );
   }
@@ -286,81 +359,87 @@ export default function WorkspaceView({ compact = false }: { compact?: boolean }
   // Signed-out Connect Screen (clean, zero mock data)
   if (!token) {
     return (
-      <div className={cn("mx-auto w-full max-w-[560px]", compact ? "p-3" : "px-4 py-8 md:px-7")}>
-        <div className="lg-card rounded-[24px] p-5 text-center sm:p-7">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[16px] bg-white shadow-md">
-            <GoogleIcon />
-          </div>
-          <h2 className="font-display mt-3.5 text-[19px] font-extrabold tracking-tight text-label">
-            Google Drive, Gmail & Docs
-          </h2>
-          <p className="mx-auto mt-1.5 max-w-[360px] text-[13px] leading-relaxed text-label2">
-            এক ক্লিকে কানেক্ট করুন — VisaHOBe থেকে সরাসরি আপনার ইমেইল পড়া ও রিপ্লাই করা, এবং সব PDF/ডকুমেন্ট Google Drive-এ সেভ ও ব্রাউজ করুন।
-          </p>
-
-          <div className="mt-4 flex flex-wrap justify-center gap-2 text-[11.5px] font-medium text-label2">
-            <span className="inline-flex items-center gap-1 rounded-full bg-fill/80 px-2.5 py-1">
-              <Mail size={12} className="text-[#ea4335]" /> Gmail
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-fill/80 px-2.5 py-1">
-              <HardDrive size={12} className="text-[#fbbc04]" /> Drive
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-fill/80 px-2.5 py-1">
-              <FileText size={12} className="text-[#4285f4]" /> Docs
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleSignIn}
-            disabled={signingIn}
-            className="press mx-auto mt-5 inline-flex h-[42px] items-center justify-center gap-2.5 rounded-full border border-[#dadce0] bg-white px-5 text-[14px] font-semibold text-[#1f1f1f] shadow-[0_3px_12px_rgba(0,0,0,.08)] transition-shadow hover:shadow-[0_6px_18px_rgba(0,0,0,.12)] disabled:opacity-60"
-          >
-            {signingIn ? <Loader2 size={16} className="animate-spin text-[#4285f4]" /> : <GoogleIcon />}
-            <span>Sign in with Google</span>
-          </button>
-
-          {authNotice && (
-            <div className="mt-3 flex items-center justify-center gap-1.5 rounded-xl bg-[#ff9500]/12 px-3 py-2 text-[12px] text-[#c76a00] dark:text-[#ffb340]">
-              <AlertCircle size={13} className="shrink-0" />
-              <span>{authNotice}</span>
+      <div className={cn("flex flex-col", standalone && "h-full overflow-y-auto")}>
+        {standaloneHeader}
+        <div className={cn("mx-auto w-full max-w-[600px]", compact ? "p-3" : "px-4 py-10 md:px-7")}>
+          <div className="lg-card rounded-[28px] p-6 text-center sm:p-9">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-[18px] bg-white shadow-md">
+              <GoogleIcon />
             </div>
-          )}
+            <h2 className="font-display mt-4 text-[22px] font-extrabold tracking-tight text-label">
+              {standalone ? `Connect ${headerMeta.title}` : "Google Drive, Gmail & Docs"}
+            </h2>
+            <p className="mx-auto mt-2 max-w-[400px] text-[14.5px] leading-relaxed text-label2">
+              এক ক্লিকে কানেক্ট করুন — VisaHOBe থেকে সরাসরি আপনার ইমেইল পড়া ও রিপ্লাই করা, এবং সব PDF/ডকুমেন্ট Google Drive-এ সেভ ও ব্রাউজ করুন।
+            </p>
+
+            <div className="mt-5 flex flex-wrap justify-center gap-2 text-[12.5px] font-semibold text-label2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-fill/80 px-3 py-1.5">
+                <Mail size={13.5} className="text-[#ea4335]" /> Gmail
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-fill/80 px-3 py-1.5">
+                <HardDrive size={13.5} className="text-[#34c759]" /> Drive
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-fill/80 px-3 py-1.5">
+                <FileText size={13.5} className="text-[#4285f4]" /> Docs
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSignIn}
+              disabled={signingIn}
+              className="press mx-auto mt-6 inline-flex h-[46px] items-center justify-center gap-2.5 rounded-full border border-[#dadce0] bg-white px-6 text-[15px] font-semibold text-[#1f1f1f] shadow-[0_4px_16px_rgba(0,0,0,.09)] transition-shadow hover:shadow-[0_8px_22px_rgba(0,0,0,.13)] disabled:opacity-60"
+            >
+              {signingIn ? <Loader2 size={17} className="animate-spin text-[#4285f4]" /> : <GoogleIcon />}
+              <span>Sign in with Google</span>
+            </button>
+
+            {authNotice && (
+              <div className="mt-4 flex items-center justify-center gap-1.5 rounded-2xl bg-[#ff9500]/12 px-4 py-2.5 text-[13px] text-[#c76a00] dark:text-[#ffb340]">
+                <AlertCircle size={14} className="shrink-0" />
+                <span>{authNotice}</span>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className={cn("h-full overflow-y-auto", compact ? "p-2.5" : "px-3.5 py-4 pb-12 md:px-6")}>
-      {/* Account header strip */}
-      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[18px] bg-fill/50 px-3 py-2">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white shadow-sm">
-          <GoogleIcon />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[12.5px] font-bold text-label">
-            {user?.displayName || "Google Connected"}
+    <div className={cn("flex h-full flex-col", standalone ? "overflow-hidden" : "")}>
+      {standaloneHeader}
+      <div className={cn("min-h-0 flex-1 overflow-y-auto", compact ? "p-2.5" : "px-3.5 py-4 pb-12 md:px-7")}>
+        <div className={cn("mx-auto w-full", standalone ? "max-w-[920px]" : "")}>
+        {/* Account header strip */}
+        <div className="lg-card mb-3.5 flex flex-wrap items-center gap-2.5 rounded-[20px] px-3.5 py-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white shadow-sm">
+            <GoogleIcon />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13.5px] font-bold text-label">
+              {user?.displayName || "Google Connected"}
+            </div>
+            <div className="truncate text-[12px] text-label2">{user?.email}</div>
           </div>
-          <div className="truncate text-[11px] text-label2">{user?.email}</div>
+          <button
+            type="button"
+            onClick={() => (tab === "gmail" ? loadEmails() : loadDrive())}
+            className="press lg-pill flex h-8 w-8 items-center justify-center rounded-full text-label2 hover:text-[#0a84ff]"
+            title="Refresh"
+          >
+            <RefreshCw size={14} className={busy ? "animate-spin" : ""} />
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="press lg-pill flex h-8 w-8 items-center justify-center rounded-full text-[#ff3b30]"
+            title="Disconnect Google"
+          >
+            <LogOut size={14} />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => (tab === "gmail" ? loadEmails() : loadDrive())}
-          className="press flex h-7 w-7 items-center justify-center rounded-full bg-fill text-label2 hover:text-[#0a84ff]"
-          title="Refresh"
-        >
-          <RefreshCw size={12.5} className={busy ? "animate-spin" : ""} />
-        </button>
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="press flex h-7 w-7 items-center justify-center rounded-full bg-fill text-[#ff3b30]"
-          title="Disconnect Google"
-        >
-          <LogOut size={12.5} />
-        </button>
-      </div>
 
       {/* Tabs */}
       <div className="mb-3 flex items-center gap-1.5">
@@ -713,6 +792,8 @@ export default function WorkspaceView({ compact = false }: { compact?: boolean }
           </div>
         </div>
       )}
+        </div>
+      </div>
     </div>
   );
 }

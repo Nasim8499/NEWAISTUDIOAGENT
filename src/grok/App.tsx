@@ -7,14 +7,14 @@ import { initGoogleAuth } from "./lib/google-auth";
 import Sidebar, { type Section, type ProfileTab } from "./components/Sidebar";
 import ChatView from "./components/ChatView";
 import VisaHubView from "./components/VisaHubView";
+import AutomationsView from "./components/AutomationsView";
+import WorkspaceView from "./components/WorkspaceView";
 import ComputerPanel from "./components/ComputerPanel";
 import BotEditor from "./components/BotEditor";
 import ProfileView from "./components/ProfileView";
 import { OfflineIndicator } from "./components/PWAInstall";
-import MobileTabBar from "@/components/ios/MobileTabBar";
-import ChatsList from "@/components/ios/ChatsList";
-import { hapticTap } from "@/lib/haptics";
 import { Compass } from "lucide-react";
+import { MotionConfig, AnimatePresence, motion } from "motion/react";
 import { cn } from "./utils/cn";
 
 const useWidth = () => {
@@ -49,8 +49,6 @@ export default function App() {
     typeof window !== "undefined" ? localStorage.getItem("ns-collapsed") === "1" : false,
   );
   const [editor, setEditor] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
-  // Phones open on the Chats list (search box first), then drop into a thread.
-  const [mobileChats, setMobileChats] = useState(true);
   const [splashStage, setSplashStage] = useState<"show" | "exit" | "gone">("show");
   const autoTurn = useRef<string | null>(null);
 
@@ -198,8 +196,8 @@ export default function App() {
     const dx = e.touches[0].clientX - touchStart.current.x;
     const dy = e.touches[0].clientY - touchStart.current.y;
     if (Math.abs(dy) > Math.abs(dx) && Math.abs(dx) < 20) return;
-    if (swiping === "open" && dx > 0) setDragX(Math.min(dx, 296));
-    if (swiping === "close" && dx < 0) setDragX(Math.max(dx, -296));
+    if (swiping === "open" && dx > 0) setDragX(Math.min(dx, 324));
+    if (swiping === "close" && dx < 0) setDragX(Math.max(dx, -324));
   };
 
   const onTouchEnd = (e: React.TouchEvent) => {
@@ -209,7 +207,6 @@ export default function App() {
     const dy = Math.abs((e.changedTouches[0]?.clientY ?? touchStart.current.y) - touchStart.current.y);
     if (dy < 80) {
       if (swiping === "open" && dx > 64) {
-        hapticTap();
         setRT({ drawer: true });
       } else if (swiping === "close" && dx < -64) {
         setRT({ drawer: false });
@@ -222,9 +219,12 @@ export default function App() {
     setDragX(0);
   };
 
+  const viewKey = section === "agents" ? `agents:${activeId ?? "none"}` : section;
+
   return (
+    <MotionConfig reducedMotion="user">
     <div
-      className="app-bg relative flex h-dvh w-full overflow-hidden md:gap-2.5 md:p-2.5"
+      className="app-bg relative flex h-dvh w-full overflow-hidden md:gap-3 md:p-3"
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
@@ -243,108 +243,103 @@ export default function App() {
       {!wide && (drawer || (swiping === "open" && dragX > 10)) && (
         <div className="fixed inset-0 z-[55]">
           <div
-            className="absolute inset-0 bg-black/30 backdrop-blur-[3px] transition-opacity duration-200"
+            className="absolute inset-0 bg-black/32 backdrop-blur-[4px] transition-opacity duration-200"
             style={{
               opacity: drawer
-                ? Math.max(0.1, 1 + dragX / 296)
-                : Math.min(1, dragX / 240),
+                ? Math.max(0.1, 1 + dragX / 324)
+                : Math.min(1, dragX / 260),
             }}
             onClick={() => setRT({ drawer: false })}
           />
           <div
             className={cn(
               "absolute inset-y-0 left-0",
-              !swiping && "transition-transform duration-300 ease-[var(--ios-spring)]",
+              !swiping && "transition-transform duration-300 ease-[cubic-bezier(.22,1.12,.28,1)]",
             )}
             style={{
               transform: drawer
                 ? `translate3d(${Math.min(0, dragX)}px, 0, 0)`
-                : `translate3d(${Math.min(0, dragX - 296)}px, 0, 0)`,
+                : `translate3d(${Math.min(0, dragX - 324)}px, 0, 0)`,
             }}
           >
-            <span className="ios-drawer-pill" aria-hidden />
             {sidebar(true)}
           </div>
         </div>
       )}
 
-      <main
-        key={section}
-        className="fade-in relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent"
-      >
-        {section === "profile" ? (
-          <ProfileView
-            initialTab={profileTab}
-            onBackToChat={() => setSection("agents")}
-            onSelectBot={selectBot}
-          />
-        ) : section === "visa" ? (
-          <VisaHubView
-            onJumpToChat={(bId, prompt) => {
-              selectBot(bId);
-              if (prompt) setTimeout(() => runBot(bId, prompt), 120);
-            }}
-          />
-        ) : activeId && !wide && mobileChats ? (
-          <ChatsList
-            bots={bots}
-            activeId={activeId}
-            onSelect={(id) => {
-              selectBot(id);
-              setMobileChats(false);
-            }}
-            onCreate={() => setEditor({ open: true, id: null })}
-          />
-        ) : activeId ? (
-          <ChatView
-            key={activeId}
-            botId={activeId}
-            onEdit={() => setEditor({ open: true, id: activeId })}
-            onOpenKeys={() => openProfileTab("connections")}
-          />
-        ) : null}
-      </main>
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.main
+            key={viewKey}
+            initial={{ opacity: 0, x: 16, scale: 0.992 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -12, scale: 0.992 }}
+            transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-transparent"
+          >
+            {section === "profile" ? (
+              <ProfileView
+                initialTab={profileTab}
+                onBackToChat={() => setSection("agents")}
+                onSelectBot={selectBot}
+              />
+            ) : section === "visa" ? (
+              <VisaHubView
+                onJumpToChat={(bId, prompt) => {
+                  selectBot(bId);
+                  if (prompt) setTimeout(() => runBot(bId, prompt), 140);
+                }}
+              />
+            ) : section === "automations" ? (
+              <AutomationsView />
+            ) : section === "gmail" ? (
+              <WorkspaceView key="gmail-page" initialTab="gmail" standalone pageTitle="Gmail" />
+            ) : section === "drive" ? (
+              <WorkspaceView key="drive-page" initialTab="drive" standalone pageTitle="Google Drive" />
+            ) : activeId ? (
+              <ChatView
+                botId={activeId}
+                onEdit={() => setEditor({ open: true, id: activeId })}
+                onOpenKeys={() => openProfileTab("connections")}
+              />
+            ) : null}
+          </motion.main>
+        </AnimatePresence>
+      </div>
 
       {/* On-demand zoom-in live browser overlay (full mobile cover on phone, sleek glass card on desktop) */}
-      {(computerFull || (showRight && activeId)) && activeId && (
-        <div className="fade-in fixed inset-0 z-[75] flex items-center justify-center bg-black/28 backdrop-blur-md md:p-6">
-          <div
-            className="absolute inset-0"
-            onClick={() => setRT({ computerFull: false, rightOpen: false })}
-          />
-          <div className="browser-zoom-in lg-card relative z-10 flex h-full w-full flex-col overflow-hidden md:h-[min(86vh,820px)] md:max-w-[1080px] md:rounded-[28px]">
-            <ComputerPanel
-              botId={activeId}
-              onClose={() => setRT({ computerFull: false, rightOpen: false })}
-              fullscreen
+      <AnimatePresence>
+        {(computerFull || (showRight && activeId)) && activeId && (
+          <motion.div
+            key="browser-overlay"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed inset-0 z-[75] flex items-center justify-center bg-black/28 backdrop-blur-md md:p-6"
+          >
+            <div
+              className="absolute inset-0"
+              onClick={() => setRT({ computerFull: false, rightOpen: false })}
             />
-          </div>
-        </div>
-      )}
-
-      {/* Phones: back to the Chats list from a thread */}
-      {!wide && section === "agents" && !mobileChats && (
-        <button
-          type="button"
-          onClick={() => setMobileChats(true)}
-          className="ios-back-chip"
-          aria-label="Back to chats"
-        >
-          Chats
-        </button>
-      )}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 18 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 12 }}
+              transition={{ type: "spring", stiffness: 360, damping: 32 }}
+              className="lg-card relative z-10 flex h-full w-full flex-col overflow-hidden md:h-[min(86vh,820px)] md:max-w-[1080px] md:rounded-[28px]"
+            >
+              <ComputerPanel
+                botId={activeId}
+                onClose={() => setRT({ computerFull: false, rightOpen: false })}
+                fullscreen
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <BotEditor botId={editor.id} open={editor.open} onClose={() => setEditor({ open: false, id: null })} onCreated={selectBot} />
-
-      {/* iOS bottom tab bar on phones; the glass sidebar stays on desktop */}
-      {!wide && (
-        <MobileTabBar
-          value={section}
-          onChange={(next) => {
-            setSection(next);
-          }}
-        />
-      )}
 
       <OfflineIndicator />
 
@@ -377,5 +372,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </MotionConfig>
   );
 }

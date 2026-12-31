@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { useEffect, useMemo, useState } from "react";
-import LargeTitle from "@/components/ios/LargeTitle";
 import {
   Globe,
   FileText,
@@ -18,85 +17,19 @@ import {
   ClipboardCheck,
   CloudUpload,
   Download,
+  BarChart3,
 } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
 import { useStore, useRuntime, PRIMARY_BOT_ID } from "../lib/store";
+import { COUNTRY_CHECKLISTS, CHECKLIST_KEY, loadChecklists } from "../lib/checklists";
 import { pdfFromMarkdown, docFromMarkdown } from "../lib/pdf";
 import { driveUploadText } from "../lib/google";
 import { getGoogleToken } from "../lib/google-auth";
 import { MenuButton } from "./ui";
 import PdfPreviewSheet, { type PdfPreviewPayload } from "./PdfPreviewSheet";
+import VisaAnalyticsChart from "./VisaAnalyticsChart";
 import WorkspaceView from "./WorkspaceView";
 import { cn } from "../utils/cn";
-
-const COUNTRY_CHECKLISTS: Record<string, string[]> = {
-  au: [
-    "Valid Passport (6+ months)",
-    "Skills Assessment / Qualification",
-    "IELTS / PTE English Score",
-    "Employer Nomination (TRN / Subclass 482)",
-    "Police Clearance Certificate",
-    "Health Exam (HAP ID)",
-    "6-Month Bank Statement & Payslips",
-  ],
-  rs: [
-    "Valid Passport (6+ months)",
-    "Signed Employment Contract",
-    "Work Permit Approval (NSZ)",
-    "Police Clearance (Apostilled)",
-    "Accommodation / Address Proof",
-    "Health Insurance Policy",
-  ],
-  ru: [
-    "Valid Passport (18+ months)",
-    "Employer Work Invitation (MVD)",
-    "HIV & Medical Clearance Certificate",
-    "Police Clearance (Legalized)",
-    "Degree / Trade Certificate",
-    "Passport Photos (3.5×4.5 matte)",
-  ],
-  tr: [
-    "Valid Passport (6+ months)",
-    "Employer Reference & Work Permit",
-    "Biometric Photo (white background)",
-    "Travel / Health Insurance",
-    "6-Month Bank Statement",
-    "Round-Trip Flight & Hotel Booking",
-  ],
-  sg: [
-    "Valid Passport (6+ months)",
-    "MOM IPA Letter (EP / S Pass)",
-    "Verified Degree / Diploma Certificate",
-    "Company Job Offer Letter",
-    "Medical Examination Report",
-    "Recent Payslips / Experience Letter",
-  ],
-  my: [
-    "Valid Passport (18+ months)",
-    "ESD / Calling Visa Approval (VDR)",
-    "Employment Contract (Stamped)",
-    "FOMEMA / GAMCA Medical Clearance",
-    "Passport Photos (Blue background)",
-    "Academic / Skill Certificates",
-  ],
-  sa: [
-    "Valid Passport (6+ months)",
-    "Qiwa / Wakala Job Contract",
-    "GAMCA (Wafid) Medical Fit Report",
-    "Police Clearance (MOFA Attested)",
-    "MOFA Visa Slip (Enjaz)",
-    "Experience & Trade Certificate",
-  ],
-  bh: [
-    "Valid Passport (6+ months)",
-    "LMRA Work Permit Approval",
-    "Signed Employment Offer Letter",
-    "GAMCA Medical Fit Certificate",
-    "Police Clearance Certificate",
-    "Passport Photo (White background)",
-  ],
-};
-
-const CHECKLIST_KEY = "visahobe-checklists-v1";
 
 const COUNTRY_MATCHERS: Record<string, { bn: string; regex: RegExp; portal: string }> = {
   au: {
@@ -161,16 +94,13 @@ export default function VisaHubView({
   const showToast = useRuntime((s) => s.showToast);
 
   const [selected, setSelected] = useState<string>("all");
-  const [subTab, setSubTab] = useState<"all" | "files" | "chats" | "google">("all");
+  const [subTab, setSubTab] = useState<"all" | "files" | "chats" | "analytics" | "google">("all");
   const [pdfPreview, setPdfPreview] = useState<PdfPreviewPayload | null>(null);
   const [savingDriveId, setSavingDriveId] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, Record<string, boolean>>>({});
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(CHECKLIST_KEY);
-      if (raw) setChecks(JSON.parse(raw));
-    } catch {}
+    setChecks(loadChecklists());
   }, []);
 
   const toggleCheck = (countryId: string, item: string) => {
@@ -184,7 +114,9 @@ export default function VisaHubView({
       };
       try {
         localStorage.setItem(CHECKLIST_KEY, JSON.stringify(next));
-      } catch {}
+      } catch {
+        // ignore storage quota errors
+      }
       return next;
     });
   };
@@ -391,12 +323,12 @@ export default function VisaHubView({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      {/* Compact Header */}
+      {/* Glossy Header */}
       <header className="lg-bar pt-safe z-10 shrink-0">
-        <div className="flex h-[48px] items-center gap-2 px-3 md:px-5">
+        <div className="mx-auto flex h-[56px] max-w-[980px] items-center gap-2.5 px-3.5 md:h-[62px] md:px-6">
           <MenuButton />
-          <div className="hidden min-w-0 flex-1 md:block">
-            <h1 className="font-display truncate text-[15px] font-extrabold tracking-tight text-label">
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display truncate text-[18px] font-bold tracking-tight text-label md:text-[20px]">
               Visa Hub
             </h1>
           </div>
@@ -405,53 +337,98 @@ export default function VisaHubView({
             onClick={exportBackup}
             title="Backup checklists & artifacts"
             aria-label="Backup checklists and artifacts"
-            className="press lg-pill flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-label2 hover:text-label"
+            className="press lg-pill flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-label2 hover:text-label"
           >
-            <Download size={13} />
+            <Download size={15} />
           </button>
-          <div className="flex items-center gap-1">
+          <div className="no-scrollbar flex items-center gap-0.5 overflow-x-auto rounded-full bg-fill/65 p-1">
             {(
               [
                 ["all", "All"],
                 ["files", "PDFs"],
                 ["chats", "Chats"],
+                ["analytics", "Analytics"],
                 ["google", "Drive/Mail"],
               ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setSubTab(id)}
-                className={cn(
-                  "press h-7 rounded-full px-2.5 text-[11px] font-semibold transition-all",
-                  subTab === id
-                    ? "bg-[#0a84ff] text-white shadow-sm"
-                    : "bg-fill/65 text-label2 hover:text-label",
-                )}
-              >
-                {label}
-              </button>
-            ))}
+            ).map(([id, label]) => {
+              const active = subTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setSubTab(id)}
+                  className={cn(
+                    "press relative h-8 shrink-0 rounded-full px-3 text-[12px] font-semibold transition-colors",
+                    active ? "text-white" : "text-label2 hover:text-label",
+                  )}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="visahub-tab-pill"
+                      transition={{ type: "spring", stiffness: 460, damping: 36 }}
+                      className="absolute inset-0 rounded-full bg-[#0a84ff] shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">{label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </header>
-      {/* iOS large title (phones only); the compact bar keeps the menu and actions */}
-      <div className="md:hidden">
-        <LargeTitle title="Visa Hub" subtitle="Checklists, artifacts and country intelligence" />
-      </div>
 
       {/* Scrollable Body */}
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3.5 pb-12 sm:px-6">
-        {subTab === "google" ? (
-          <div className="mx-auto max-w-[780px]">
-            <div className="mb-3 flex items-center gap-2">
-              <Cloud size={15} className="text-[#4285f4]" />
-              <span className="font-display text-[14px] font-bold">Google Drive, Gmail & Docs</span>
-            </div>
-            <WorkspaceView compact />
-          </div>
-        ) : (
-          <div className="mx-auto max-w-[860px] space-y-5">
+        <AnimatePresence mode="wait" initial={false}>
+          {subTab === "google" ? (
+            <motion.div
+              key="google"
+              initial={{ opacity: 0, y: 10, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.99 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="mx-auto max-w-[780px]"
+            >
+              <div className="mb-3 flex items-center gap-2">
+                <Cloud size={15} className="text-[#4285f4]" />
+                <span className="font-display text-[14px] font-bold">Google Drive, Gmail & Docs</span>
+              </div>
+              <WorkspaceView compact />
+            </motion.div>
+          ) : subTab === "analytics" ? (
+            <motion.div
+              key="analytics"
+              initial={{ opacity: 0, y: 10, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.99 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="mx-auto max-w-[860px] space-y-4"
+            >
+              <div className="flex items-center gap-2">
+                <BarChart3 size={15} className="text-[#0a84ff]" />
+                <span className="font-display text-[14.5px] font-bold text-label">
+                  Visa Success Rates & Application Progress
+                </span>
+              </div>
+              <VisaAnalyticsChart
+                checksProp={checks}
+                organized={organized}
+                onSelectCountry={(countryId) => {
+                  setSelected(countryId);
+                  setSubTab("all");
+                }}
+                onJumpToChat={onJumpToChat}
+              />
+            </motion.div>
+          ) : (
+            <motion.div
+              key={`hub-${subTab}`}
+              initial={{ opacity: 0, y: 10, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.99 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="mx-auto max-w-[960px] space-y-5"
+            >
             {/* Country Filter Strip */}
             <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1">
               <button
@@ -569,9 +546,11 @@ export default function VisaHubView({
                     )}
                   </div>
                   <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-fill">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[#0a84ff] to-[#34c759] transition-all duration-300"
-                      style={{ width: `${pct}%` }}
+                    <motion.div
+                      initial={false}
+                      animate={{ width: `${pct}%` }}
+                      transition={{ type: "spring", stiffness: 300, damping: 32 }}
+                      className="h-full rounded-full bg-gradient-to-r from-[#0a84ff] to-[#34c759]"
                     />
                   </div>
                   <div className="mt-3 grid gap-1.5 sm:grid-cols-2">
@@ -817,8 +796,9 @@ export default function VisaHubView({
                 </div>
               </section>
             )}
-          </div>
-        )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       <PdfPreviewSheet

@@ -28,6 +28,7 @@ import {
   History,
   FileDown,
 } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
 import { useStore, useRuntime, PROVIDERS, type Provider } from "../lib/store";
 import { CONNECTORS, connValues, connReady, type Connector } from "../lib/connectors";
 import { SKILLS } from "../lib/skills";
@@ -318,16 +319,21 @@ export default function ProfileView({
                   key={t.id}
                   onClick={() => setTab(t.id)}
                   className={cn(
-                    "press flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-semibold transition-all",
-                    active
-                      ? "bg-[#007aff] text-white shadow-[0_4px_14px_rgba(0,122,255,.32)]"
-                      : "bg-fill/70 text-label2 hover:text-label",
+                    "press relative flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-semibold transition-colors",
+                    active ? "text-white" : "bg-fill/70 text-label2 hover:text-label",
                   )}
                 >
-                  <t.icon size={13.5} />
-                  <span>{t.label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="profile-tab-pill"
+                      transition={{ type: "spring", stiffness: 460, damping: 36 }}
+                      className="absolute inset-0 rounded-full bg-[#007aff] shadow-[0_4px_14px_rgba(0,122,255,.32)]"
+                    />
+                  )}
+                  <t.icon size={13.5} className="relative z-10" />
+                  <span className="relative z-10">{t.label}</span>
                   {t.id === "brain" && docsCount > 0 && (
-                    <span className={cn("rounded-full px-1.5 text-[10.5px]", active ? "bg-white/25 text-white" : "bg-fill2 text-label2")}>
+                    <span className={cn("relative z-10 rounded-full px-1.5 text-[10.5px]", active ? "bg-white/25 text-white" : "bg-fill2 text-label2")}>
                       {docsCount}
                     </span>
                   )}
@@ -339,7 +345,16 @@ export default function ProfileView({
       </div>
 
       {/* Active Profile Sub-view */}
-      <div className="min-h-0 flex-1 overflow-hidden">
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={tab}
+            initial={{ opacity: 0, x: 14, scale: 0.992 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -10, scale: 0.992 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="h-full w-full"
+          >
         {tab === "history" && (
           <div className="h-full overflow-y-auto px-4 pt-4 pb-12 md:px-7">
             <div className="mb-4 flex items-center justify-between">
@@ -740,6 +755,8 @@ export default function ProfileView({
             </div>
           </div>
         )}
+          </motion.div>
+        </AnimatePresence>
       </div>
 
       <Sheet open={channelsOpen} onClose={() => setChannelsOpen(false)} title="Channels" size="md">

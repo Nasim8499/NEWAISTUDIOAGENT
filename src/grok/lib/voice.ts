@@ -62,6 +62,7 @@ export function createDictation(opts: {
   let finalText = "";
   let lastSpoken = "";
   let restarting = false;
+  let restartTimer: ReturnType<typeof setTimeout> | null = null;
 
   const emit = (spokenRaw: string, done: boolean) => {
     const raw = (spokenRaw ?? "").trim();
@@ -105,10 +106,24 @@ export function createDictation(opts: {
       if (code === "audio-capture") {
         active = false;
         opts.onState("error");
-        opts.onError?.("No microphone detected.");
+        opts.onError?.("No microphone detected — check your device mic settings.");
         return;
       }
-      opts.onError?.(`Voice: ${code}`);
+      if (code === "network") {
+        active = false;
+        opts.onState("error");
+        opts.onError?.("Voice recognition lost network connection. Please try again.");
+        return;
+      }
+      if (code === "language-not-supported") {
+        active = false;
+        opts.onState("error");
+        opts.onError?.(`Selected voice language (${pickLang(opts.lang)}) isn't supported in this browser.`);
+        return;
+      }
+      active = false;
+      opts.onState("error");
+      opts.onError?.(`Voice input error: ${code}`);
     };
 
     r.onend = () => {
@@ -118,7 +133,8 @@ export function createDictation(opts: {
       }
       if (!restarting) {
         restarting = true;
-        setTimeout(() => {
+        restartTimer = setTimeout(() => {
+          restartTimer = null;
           restarting = false;
           if (active) {
             try {
@@ -155,6 +171,11 @@ export function createDictation(opts: {
   };
 
   const stop = () => {
+    if (restartTimer) {
+      clearTimeout(restartTimer);
+      restartTimer = null;
+    }
+    restarting = false;
     if (!active) return;
     active = false;
     try {

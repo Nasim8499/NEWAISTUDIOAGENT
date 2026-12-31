@@ -26,9 +26,11 @@ import {
   Sparkles,
   Layers,
   Wand2,
+  FileDown,
 } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
 import { useStore, useRuntime, PROVIDERS, type Provider } from "../lib/store";
-import { runBot, stopBot } from "../lib/agent";
+import { runBot, stopBot, visibleText } from "../lib/agent";
 import BotAvatar, { StatusDot } from "./BotAvatar";
 import MessageItem from "./MessageItem";
 import { CountryCardsGrid } from "./ComputerPanel";
@@ -107,8 +109,13 @@ export default function ChatView({
   const fileRef = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const dictation = useRef<any>(null);
+  const inputRef = useRef("");
   const stick = useRef(true);
   const scrollRaf = useRef<number | null>(null);
+
+  useEffect(() => {
+    inputRef.current = input;
+  }, [input]);
 
   const scrollToBottom = (smooth = false) => {
     const el = scrollRef.current;
@@ -126,6 +133,11 @@ export default function ChatView({
     stick.current = true;
     setShowScrollBtn(false);
     setSugOpen(false);
+    if (dictation.current?.listening?.()) {
+      dictation.current.stop();
+      setListening(false);
+      setVoicePreview("");
+    }
     return () => {
       if ((window as any).__activeBot === botId) (window as any).__activeBot = null;
     };
@@ -157,8 +169,9 @@ export default function ChatView({
     if (ta) {
       ta.style.height = "auto";
       ta.style.height = Math.min(ta.scrollHeight, 200) + "px";
+      if (listening) ta.scrollTop = ta.scrollHeight;
     }
-  }, [input]);
+  }, [input, listening]);
 
   useEffect(() => () => dictation.current?.stop?.(), []);
 
@@ -233,9 +246,79 @@ export default function ChatView({
     }, 90);
   };
 
+  const exportThreadPdf = () => {
+    if (!thread.length) {
+      showToast(lang === "bn" ? "এক্সপোর্ট করার মতো কোনো চ্যাট নেই" : "No messages to export yet");
+      return;
+    }
+    const nowLabel = new Date().toLocaleString();
+    const counts = { GREEN: 0, AMBER: 0, RED: 0 };
+    for (const m of thread) {
+      if (m.role !== "assistant" || !m.content) continue;
+      const hit = m.content.match(/\b(GREEN|AMBER|RED)\b/);
+      if (hit && hit[1] in counts) counts[hit[1] as "GREEN" | "AMBER" | "RED"] += 1;
+    }
+    const hasVerdicts = counts.GREEN + counts.AMBER + counts.RED > 0;
+    const headerLines = [
+      `# ${bot.name} — Visa Evaluation & Chat Report`,
+      "",
+      "| Field | Details |",
+      "| :--- | :--- |",
+      `| **Organization** | VisaHOBe PTE. LTD. |`,
+      `| **Agent** | ${bot.name} |`,
+      `| **Exported At** | ${nowLabel} |`,
+      `| **Total Messages** | ${thread.length} |`,
+      ...(hasVerdicts
+        ? [`| **Verdict Summary** | GREEN: ${counts.GREEN} · AMBER: ${counts.AMBER} · RED: ${counts.RED} |`]
+        : []),
+      "",
+      "---",
+      "",
+    ];
+
+    let turn = 0;
+    const bodyLines = thread.flatMap((m) => {
+      const ts = m.time ? new Date(m.time).toLocaleString() : "";
+      if (m.role === "user") {
+        turn += 1;
+        const attNames = m.attachments?.length
+          ? `\n\n> Attached: ${m.attachments.map((a) => a.name).join(", ")}`
+          : "";
+        return [
+          `## ${turn}. Applicant / User Query`,
+          ts ? `*${ts}*` : "",
+          "",
+          (m.content || "").trim() + attNames,
+          "",
+        ];
+      }
+      const cleaned = visibleText(m.content || "").trim();
+      if (!cleaned) return [];
+      return [
+        `### ${bot.name} Assessment`,
+        ts ? `*${ts}*` : "",
+        "",
+        cleaned,
+        "",
+        "---",
+        "",
+      ];
+    });
+
+    const markdown = [...headerLines, ...bodyLines].join("\n").trim();
+    const title = `${bot.name} Evaluation Report (${new Date().toISOString().slice(0, 10)})`;
+    setPdfPreview({ title, markdown });
+    navigator.vibrate?.(10);
+  };
+
   const send = (text = input) => {
     const t = text.trim();
     if ((!t && !files.length) || busy || extracting) return;
+    if (dictation.current?.listening?.()) {
+      dictation.current.stop();
+      setListening(false);
+      setVoicePreview("");
+    }
     setSugOpen(false);
     setInput("");
     const f = files;
@@ -335,26 +418,12 @@ export default function ChatView({
     if (e.dataTransfer?.files?.length) onFiles(e.dataTransfer.files);
   };
 
-  const toggleMic = () => {
-    if (listening) {
-      dictation.current?.stop?.();
-      setListening(false);
-      return;
-    }
-    if (!voiceSupported()) {
-      showToast(
-        lang === "bn"
-          ? "এই ব্রাউজারে ভয়েস সাপোর্ট নেই — Chrome বা ইনস্টল করা অ্যাপে চেষ্টা করুন"
-          : "Voice input isn't supported here — use Chrome or the installed app",
-      );
-      return;
-    }
-    navigator.vibrate?.(12);
-    setVoicePreview("");
+  const startDictation = (langOverride?: "bn-BD" | "en-US" | "auto") => {
+    const voiceSettings = useStore.getState().settings.voice;
     dictation.current = createDictation({
-      lang: useStore.getState().settings.voice.lang,
-      punctuate: useStore.getState().settings.voice.punctuate,
-      getBase: () => input,
+      lang: langOverride ?? voiceSettings.lang,
+      punctuate: voiceSettings.punctuate,
+      getBase: () => inputRef.current,
       onText: (t, final) => {
         const { text, command } = parseVoiceCommand(t);
         setInput(text);
@@ -380,6 +449,39 @@ export default function ChatView({
       },
     });
     dictation.current.start();
+  };
+
+  const toggleMic = () => {
+    if (listening) {
+      dictation.current?.stop?.();
+      setListening(false);
+      return;
+    }
+    if (!voiceSupported()) {
+      showToast(
+        lang === "bn"
+          ? "এই ব্রাউজারে ভয়েস সাপোর্ট নেই — Chrome বা ইনস্টল করা অ্যাপে চেষ্টা করুন"
+          : "Voice input isn't supported here — use Chrome or the installed app",
+      );
+      return;
+    }
+    navigator.vibrate?.(12);
+    setVoicePreview("");
+    startDictation();
+  };
+
+  const switchVoiceLang = () => {
+    const cur = pickLang(useStore.getState().settings.voice.lang);
+    const next: "bn-BD" | "en-US" = cur.startsWith("bn") ? "en-US" : "bn-BD";
+    useStore.getState().setSettings((s) => ({
+      ...s,
+      voice: { ...s.voice, lang: next },
+    }));
+    showToast(next === "bn-BD" ? "Voice: বাংলা (bn-BD)" : "Voice: English (en-US)");
+    if (listening) {
+      dictation.current?.stop?.();
+      setTimeout(() => startDictation(next), 120);
+    }
   };
 
   const composerBadgeLabel = bot.main ? "VisaHOBe Agent" : bot.name;
@@ -408,27 +510,27 @@ export default function ChatView({
         </div>
       )}
 
-      {/* Compact Icon-Only Header */}
+      {/* Native Apple Glossy Header */}
       <header className="lg-bar pt-safe z-10 shrink-0">
-        <div className="flex h-[48px] items-center gap-1.5 px-2.5 md:h-[50px] md:px-4">
+        <div className="flex h-[56px] items-center gap-2 px-3 md:h-[62px] md:px-5">
           <MenuButton />
           <button
             onClick={onEdit}
-            className="press flex min-w-0 items-center gap-2 rounded-xl px-1 py-0.5 text-left"
+            className="press flex min-w-0 items-center gap-2.5 rounded-2xl px-1.5 py-1 text-left"
           >
             <BotAvatar
               shape={bot.shape}
               color={bot.color}
               status={busy ? "working" : bot.status}
-              size={30}
+              size={36}
               ring
             />
             <div className="min-w-0">
-              <div className="font-display truncate text-[14.5px] font-bold leading-tight">
+              <div className="font-display truncate text-[16px] font-bold leading-tight md:text-[17px]">
                 {bot.name}
               </div>
               {busy && (
-                <div className="flex items-center gap-1 text-[10px] text-label2">
+                <div className="flex items-center gap-1.5 text-[11px] text-label2">
                   <StatusDot status="working" />
                   <span className="truncate">{liveLabel}</span>
                 </div>
@@ -436,23 +538,33 @@ export default function ChatView({
             </div>
           </button>
           <div className="flex-1" />
+          {thread.length > 0 && (
+            <button
+              onClick={exportThreadPdf}
+              title={lang === "bn" ? "চ্যাট PDF এক্সপোর্ট" : "Export chat as PDF"}
+              aria-label="Export chat as PDF"
+              className="press flex h-9 w-9 items-center justify-center rounded-full text-label2 transition-colors hover:bg-fill hover:text-[#0a84ff]"
+            >
+              <FileDown size={17} />
+            </button>
+          )}
           <button
             onClick={() => {
               if (confirm(`Clear chat with ${bot.name}?`)) clearThread(botId);
             }}
             title="Clear chat"
             aria-label="Clear chat"
-            className="press flex h-7 w-7 items-center justify-center rounded-full text-label2 transition-colors hover:bg-fill hover:text-[#ff3b30]"
+            className="press flex h-9 w-9 items-center justify-center rounded-full text-label2 transition-colors hover:bg-fill hover:text-[#ff3b30]"
           >
-            <Trash2 size={14} />
+            <Trash2 size={16.5} />
           </button>
           <button
             onClick={onEdit}
             title="Agent settings"
             aria-label="Agent settings"
-            className="press flex h-7 w-7 items-center justify-center rounded-full text-label2 transition-colors hover:bg-fill hover:text-label"
+            className="press flex h-9 w-9 items-center justify-center rounded-full text-label2 transition-colors hover:bg-fill hover:text-label"
           >
-            <SlidersHorizontal size={14} />
+            <SlidersHorizontal size={16.5} />
           </button>
           <button
             onClick={() => {
@@ -461,32 +573,32 @@ export default function ChatView({
             }}
             title="Artifacts Studio"
             aria-label="Artifacts Studio"
-            className="press flex h-7 w-7 items-center justify-center rounded-full text-label2 transition-colors hover:bg-fill hover:text-[#0a84ff]"
+            className="press flex h-9 w-9 items-center justify-center rounded-full text-label2 transition-colors hover:bg-fill hover:text-[#0a84ff]"
           >
-            <Layers size={14} />
+            <Layers size={16.5} />
           </button>
           <button
             onClick={() => setCountriesOpen(true)}
             title="Operating Countries"
             aria-label="Operating Countries"
-            className="press flex h-7 w-7 items-center justify-center rounded-full text-label2 transition-colors hover:bg-fill hover:text-[#007aff]"
+            className="press hidden h-9 w-9 items-center justify-center rounded-full text-label2 transition-colors hover:bg-fill hover:text-[#007aff] sm:flex"
           >
-            <Globe size={14} />
+            <Globe size={16.5} />
           </button>
           <button
             onClick={() => setRT({ computerFull: true, rightTab: "computer" })}
             title="Live Browser"
             aria-label="Live Browser"
             className={cn(
-              "press relative flex h-7 w-7 items-center justify-center rounded-full transition-all",
+              "press relative flex h-9 w-9 items-center justify-center rounded-full transition-all",
               computerFull
                 ? "bg-[#007aff] text-white shadow-[0_4px_14px_rgba(0,122,255,.35)]"
                 : "lg-pill text-label hover:text-[#007aff]",
             )}
           >
-            <Monitor size={13.5} />
+            <Monitor size={16} />
             {busy && (
-              <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full border-[1.5px] border-[var(--surface)] bg-[#34c759]" />
+              <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--surface)] bg-[#34c759]" />
             )}
           </button>
         </div>
@@ -503,24 +615,29 @@ export default function ChatView({
         }}
         className="min-h-0 flex-1 overflow-y-auto"
       >
-        <div className="mx-auto w-full max-w-[740px] px-4 pt-4 pb-6 sm:px-6 md:px-8">
+        <div className="mx-auto w-full max-w-[840px] px-4 pt-5 pb-7 sm:px-7 md:px-10">
           {thread.length === 0 ? (
-            <div className="fade-up flex min-h-[60vh] flex-col items-center justify-center text-center">
+            <motion.div
+              initial={{ opacity: 0, y: 12, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+              className="flex min-h-[62vh] flex-col items-center justify-center text-center"
+            >
               <div className="relative">
-                <BotAvatar shape={bot.shape} color={bot.color} status={bot.status} size={80} />
+                <BotAvatar shape={bot.shape} color={bot.color} status={bot.status} size={96} />
               </div>
               <h1
-                className="mt-5 font-bold tracking-tight text-label"
+                className="font-display mt-6 font-bold tracking-tight text-label"
                 style={{
                   fontFamily: "Inter, 'Hind Siliguri', sans-serif",
-                  fontSize: "21px",
-                  lineHeight: "32.6px",
-                  fontWeight: "bold",
+                  fontSize: "26px",
+                  lineHeight: "36px",
+                  fontWeight: 700,
                 }}
               >
                 {bot.name}
               </h1>
-            </div>
+            </motion.div>
           ) : (
             <div className="space-y-5 sm:space-y-6">
               {thread.map((m) => (
@@ -543,8 +660,8 @@ export default function ChatView({
       </div>
 
       {/* Fixed composer */}
-      <div className="pb-safe relative z-10 shrink-0 px-3 pt-1 md:px-8">
-        <div className="relative mx-auto w-full max-w-[740px]">
+      <div className="pb-safe relative z-10 shrink-0 px-3 pt-1 md:px-10">
+        <div className="relative mx-auto w-full max-w-[840px]">
           {showScrollBtn && (
             <button
               type="button"
@@ -612,69 +729,94 @@ export default function ChatView({
             </div>
           )}
 
-          {listening && (
-            <div className="pop lg-pill mb-2 flex items-center gap-2.5 rounded-full py-2 pr-3 pl-3">
-              <span className="flex h-6 items-end gap-[2px]">
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <span
-                    key={i}
-                    className="voice-bar w-[3px] rounded-full bg-[#ff3b30]"
-                    style={{ animationDelay: `${i * 90}ms` }}
-                  />
-                ))}
-              </span>
-              <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
-                {voicePreview || (lang === "bn" ? "বলুন… বাংলায় লিখে নিচ্ছি" : "Speak now… writing as you talk")}
-              </span>
-              <span className="shrink-0 text-[11.5px] text-label2">
-                {pickLang(useStore.getState().settings.voice.lang)}
-              </span>
-              <button
-                onClick={toggleMic}
-                className="press flex h-6 w-6 items-center justify-center rounded-full bg-[#ff3b30] text-white"
+          <AnimatePresence>
+            {listening && (
+              <motion.div
+                key="voice-bar"
+                initial={{ opacity: 0, y: 10, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="lg-pill mb-2 flex items-center gap-2 rounded-full py-2 pr-2.5 pl-3"
               >
-                <Square size={9} fill="currentColor" />
-              </button>
-            </div>
-          )}
-
-          {sugOpen && followUpSuggestions.length > 0 && !listening && (
-            <div className="sug-strip mb-1.5">
-              {followUpSuggestions.map((sug, idx) => (
-                <div
-                  key={`${latestAssistant?.id}-sug-${idx}`}
-                  className="sug-pill py-1 pr-1 pl-1.5"
-                  style={{ animationDelay: `${idx * 45}ms` }}
+                <span className="flex h-6 items-end gap-[2px]">
+                  {[0, 1, 2, 3, 4].map((i) => (
+                    <span
+                      key={i}
+                      className="voice-bar w-[3px] rounded-full bg-[#ff3b30]"
+                      style={{ animationDelay: `${i * 90}ms` }}
+                    />
+                  ))}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+                  {voicePreview || (pickLang(useStore.getState().settings.voice.lang).startsWith("bn") ? "বলুন… বাংলায় লিখে নিচ্ছি" : "Speak now… writing as you talk")}
+                </span>
+                <button
+                  type="button"
+                  onClick={switchVoiceLang}
+                  title="Switch dictation language (Bengali / English)"
+                  className="press shrink-0 rounded-full bg-fill/85 px-2 py-0.5 text-[10.5px] font-bold text-label transition-colors hover:text-[#0a84ff]"
                 >
-                  <button
-                    type="button"
-                    onClick={() => sendSuggestion(sug)}
-                    className="press flex min-w-0 items-center gap-1.5 text-left text-[11.5px] font-semibold leading-[1.35] text-label hover:text-[#0a84ff] sm:text-[12px]"
+                  {pickLang(useStore.getState().settings.voice.lang).startsWith("bn") ? "BN" : "EN"}
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleMic}
+                  aria-label="Stop dictation"
+                  className="press flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#ff3b30] text-white"
+                >
+                  <Square size={9} fill="currentColor" />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <AnimatePresence>
+            {sugOpen && followUpSuggestions.length > 0 && !listening && (
+              <motion.div
+                key="sug-strip"
+                initial={{ opacity: 0, y: 8, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 6, scale: 0.985 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="sug-strip mb-1.5"
+              >
+                {followUpSuggestions.map((sug, idx) => (
+                  <div
+                    key={`${latestAssistant?.id}-sug-${idx}`}
+                    className="sug-pill py-1 pr-1 pl-1.5"
+                    style={{ animationDelay: `${idx * 45}ms` }}
                   >
-                    <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#0a84ff] to-[#5e5ce6] text-white shadow-[0_2px_6px_rgba(10,132,255,.3)]">
-                      {idx === 0 ? <Sparkles size={9.5} /> : <CornerDownRight size={9.5} />}
-                    </span>
-                    <span className="whitespace-normal break-words">{sug}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSugOpen(false);
-                      editSuggestion(sug);
-                    }}
-                    title="এডিট করে পাঠান"
-                    className="press flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-fill/75 text-label2 transition-colors hover:bg-[#0a84ff]/15 hover:text-[#0a84ff]"
-                  >
-                    <Pencil size={9.5} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+                    <button
+                      type="button"
+                      onClick={() => sendSuggestion(sug)}
+                      className="press flex min-w-0 items-center gap-1.5 text-left text-[11.5px] font-semibold leading-[1.35] text-label hover:text-[#0a84ff] sm:text-[12px]"
+                    >
+                      <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#0a84ff] to-[#5e5ce6] text-white shadow-[0_2px_6px_rgba(10,132,255,.3)]">
+                        {idx === 0 ? <Sparkles size={9.5} /> : <CornerDownRight size={9.5} />}
+                      </span>
+                      <span className="whitespace-normal break-words">{sug}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSugOpen(false);
+                        editSuggestion(sug);
+                      }}
+                      title="এডিট করে পাঠান"
+                      className="press flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-fill/75 text-label2 transition-colors hover:bg-[#0a84ff]/15 hover:text-[#0a84ff]"
+                    >
+                      <Pencil size={9.5} />
+                    </button>
+                  </div>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <div
             className={cn(
-              "lg-card rounded-[24px] px-2 pt-2 pb-2 transition-shadow",
+              "lg-card rounded-[28px] px-2.5 pt-2.5 pb-2.5 transition-shadow",
               listening && "ring-2 ring-[#ff3b30]/60",
             )}
           >
@@ -694,16 +836,16 @@ export default function ChatView({
                   send();
                 }
               }}
-              placeholder={listening ? (lang === "bn" ? "শুনছি…" : "Listening…") : ""}
-              className="block max-h-[200px] w-full resize-none bg-transparent px-3 py-1.5 text-[15.5px] leading-6 outline-none placeholder:text-label3"
+              placeholder={listening ? (lang === "bn" ? "শুনছি…" : "Listening…") : lang === "bn" ? "VisaHOBe এজেন্টকে জিজ্ঞাসা করুন…" : "Message VisaHOBe Agent…"}
+              className="block max-h-[220px] min-h-[38px] w-full resize-none bg-transparent px-3.5 py-1.5 text-[16px] leading-6 outline-none placeholder:text-label3"
             />
-            <div className="mt-1 flex items-center gap-1.5">
+            <div className="mt-1.5 flex items-center gap-1.5 px-0.5">
               <button
                 onClick={() => fileRef.current?.click()}
                 title="Upload any file or document"
-                className="press flex h-8 w-8 items-center justify-center rounded-full text-label2 hover:bg-fill hover:text-[#007aff]"
+                className="press flex h-9 w-9 items-center justify-center rounded-full text-label2 hover:bg-fill hover:text-[#007aff]"
               >
-                <Paperclip size={17} />
+                <Paperclip size={18.5} />
               </button>
               <input
                 ref={fileRef}
@@ -717,14 +859,14 @@ export default function ChatView({
               />
               <button
                 onClick={() => setModelOpen(true)}
-                className="press flex h-6 min-w-0 items-center gap-1 rounded-full bg-fill/85 px-2 text-[10.5px] font-semibold tracking-tight text-label2 transition-colors hover:text-label"
+                className="press flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-fill/85 px-2.5 text-[11.5px] font-semibold tracking-tight text-label2 transition-colors hover:text-label"
               >
                 <span
                   className="h-1.5 w-1.5 shrink-0 rounded-full"
                   style={{ background: providerReady ? "#34c759" : "#ff9500" }}
                 />
                 <span className="font-display truncate">{composerBadgeLabel}</span>
-                <ChevronDown size={10} className="shrink-0 opacity-65" />
+                <ChevronDown size={11} className="shrink-0 opacity-65" />
               </button>
               <div className="flex-1" />
               {followUpSuggestions.length > 0 && !busy && (
@@ -734,13 +876,13 @@ export default function ChatView({
                   title={sugOpen ? "সাজেশন লুকান" : "পরবর্তী সাজেশন দেখুন"}
                   aria-label={sugOpen ? "Hide suggestions" : "Show suggestions"}
                   className={cn(
-                    "press relative flex h-8 w-8 items-center justify-center rounded-full transition-all",
+                    "press relative flex h-9 w-9 items-center justify-center rounded-full transition-all",
                     sugOpen
                       ? "bg-gradient-to-br from-[#0a84ff]/18 to-[#5e5ce6]/18 text-[#0a84ff] ring-1 ring-[#0a84ff]/28"
                       : "text-label2 hover:bg-[#0a84ff]/10 hover:text-[#0a84ff]",
                   )}
                 >
-                  <Sparkles size={16} />
+                  <Sparkles size={17.5} />
                   {!sugOpen && (
                     <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#0a84ff] shadow-[0_0_6px_#0a84ff]" />
                   )}
@@ -750,28 +892,28 @@ export default function ChatView({
                 onClick={toggleMic}
                 title={listening ? "Stop voice" : "Voice input"}
                 className={cn(
-                  "press flex h-8 w-8 items-center justify-center rounded-full transition-all",
+                  "press flex h-9 w-9 items-center justify-center rounded-full transition-all",
                   listening
                     ? "bg-[#ff3b30] text-white shadow-[0_4px_14px_rgba(255,59,48,.4)]"
                     : "text-label2 hover:bg-fill hover:text-[#007aff]",
                 )}
               >
-                <Mic size={17} />
+                <Mic size={18.5} />
               </button>
               {busy ? (
                 <button
                   onClick={() => stopBot(botId)}
-                  className="press flex h-9 w-9 items-center justify-center rounded-full bg-label text-[var(--surface)]"
+                  className="press flex h-10 w-10 items-center justify-center rounded-full bg-label text-[var(--surface)]"
                 >
-                  <Square size={12} fill="currentColor" />
+                  <Square size={13} fill="currentColor" />
                 </button>
               ) : (
                 <button
                   onClick={() => send()}
                   disabled={(!input.trim() && !files.length) || extracting}
-                  className="press flex h-9 w-9 items-center justify-center rounded-full bg-[#007aff] text-white shadow-[0_4px_14px_rgba(0,122,255,.4)] transition-all disabled:bg-fill2 disabled:text-label3 disabled:shadow-none"
+                  className="press flex h-10 w-10 items-center justify-center rounded-full bg-[#007aff] text-white shadow-[0_4px_16px_rgba(0,122,255,.42)] transition-all disabled:bg-fill2 disabled:text-label3 disabled:shadow-none"
                 >
-                  <ArrowUp size={19} strokeWidth={2.6} />
+                  <ArrowUp size={20} strokeWidth={2.6} />
                 </button>
               )}
             </div>
